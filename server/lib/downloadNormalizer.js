@@ -367,7 +367,7 @@ function isQBittorrentMultiFile(torrent) {
 }
 
 /**
- * Get error/status message for qBittorrent torrent
+ * Get error message for qBittorrent torrent
  * @param {Object} torrent - qBittorrent torrent object
  * @returns {string} Error message or empty string
  */
@@ -382,11 +382,8 @@ function getQBittorrentMessage(torrent) {
     return 'Missing files';
   }
 
-  // No tracker
-  if (!torrent.tracker) {
-    return 'No tracker';
-  }
-
+  // Tracker-less torrents can use DHT/PEX. Reserve message for real errors:
+  // the frontend treats any non-empty message as an error status.
   return '';
 }
 
@@ -434,7 +431,7 @@ function normalizeQBittorrentDownload(torrent) {
     isComplete: (torrent.progress || 0) >= 1.0,
     isActive: ['downloading', 'uploading', 'stalledDL', 'stalledUP', 'forcedDL', 'forcedUP'].includes(torrent.state),
     isMultiFile: multiFile,
-    message: getQBittorrentMessage(torrent), // Error message or tracker status
+    message: getQBittorrentMessage(torrent),
 
     // Peers
     peerCounts: {
