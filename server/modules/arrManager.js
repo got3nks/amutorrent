@@ -146,10 +146,20 @@ class ArrManager extends BaseModule {
         return;
       }
 
-      const statusResp = await fetch(`${cfg.url}/api/v3/command/${commandId}`, {
-        headers: { 'X-Api-Key': cfg.apiKey }
-      });
-      const statusData = await statusResp.json();
+      // Bound each poll by the time left: the deadline above is only checked
+      // between requests, so a hung connection would otherwise stall forever.
+      const remaining = Math.max(1, timeoutMs - (Date.now() - startTime));
+      let statusData;
+      try {
+        const statusResp = await fetch(`${cfg.url}/api/v3/command/${commandId}`, {
+          headers: { 'X-Api-Key': cfg.apiKey },
+          signal: AbortSignal.timeout(Math.min(remaining, 30000))
+        });
+        statusData = await statusResp.json();
+      } catch (err) {
+        if (err.name !== 'TimeoutError') throw err;
+        continue; // poll timed out; the deadline check at the top of the loop decides
+      }
 
       // Command state is in `state`
       const state = statusData.state || statusData.status || '';
