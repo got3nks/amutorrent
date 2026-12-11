@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.11.0] - Magnets That Find Their Client, Steadier Sonarr and Radarr
+
+### ✨ Added
+
+- **Magnet links go to a client that can add them.** Until now every magnet went to the selected torrent client, whatever it contained. aMuTorrent now looks at what the link carries (#109):
+  - ED2K magnets (`urn:ed2k` with a size) go to aMule or Rucio, turned into an `ed2k://` link with the same rules aMule uses, and with the AICH hash kept when present.
+  - Magnets for BitTorrent v2 only go to a client that supports v2. In practice that is qBittorrent built on libtorrent 2, which aMuTorrent now detects. The other clients refuse these links, and rTorrent even reported success without adding anything; such a link is now refused straight away with a clear message.
+  - Hybrid magnets (v1 and v2) reach a client without v2 support by their v1 hash only, so they also work on rTorrent before 0.16.25.
+  - In Add Download, when you paste only v2 links, the client picker offers only the clients that support them. In a mixed paste, those clients are marked "(v2)".
+- **Amarr magnet links work with the qBittorrent-compatible API.** Amarr builds the same kind of ED2K magnet as aMuTorrent, but writes the hash in Base32. Both forms are now accepted, so Amarr's indexers can feed Sonarr and Radarr through aMuTorrent with its aMule categories (#114).
+
+### 🐛 Fixed
+
+- **Radarr and Sonarr could miss a finished download when two categories shared a folder.** The qBittorrent-compatible API reported a finished aMule download under whichever category matched its folder first, so a request filtered by the download's own category did not find it. It is now reported under the category it was added with. Moving a download to another category, or renaming a category, still shows up correctly (#111, #112, contributed by @djtorke).
+- **Healthy qBittorrent torrents showed a red Error badge.** qBittorrent reports no tracker when none is working, which is normal for torrents running on DHT and PEX, and aMuTorrent showed that as an error. Only qBittorrent's real error states are shown as errors now (#115, contributed by @kjsolo).
+- **The Sonarr and Radarr scheduler could hang for good.** If Sonarr or Radarr accepted a connection and never answered, the scheduled refresh and searches stopped and never resumed. Every request now has a time limit: a waiting command gives up at its deadline (#116, contributed by @ofri-peretz), and the other requests give up after 60 seconds. Downloading a Prowlarr search result gives up after 30 seconds.
+- **File names containing `%` could not be added through the qBittorrent-compatible API.** The name was decoded twice, and the add failed with "URI malformed". This affected every magnet, not only Amarr's.
+- **With user management on, users could lose control of their hybrid torrents on qBittorrent.** qBittorrent built on libtorrent 2 identifies a hybrid torrent by its v2 hash, but aMuTorrent recorded the owner under the v1 hash only, so a user without the "edit all downloads" permission could not pause or delete their own hybrid torrent. Both hashes are recorded now.
+
+### 📝 Documentation
+
+- **The Torznab address now ends with a slash: `http://HOST:4000/indexer/amule/`.** Sonarr and Radarr add `/api` themselves, so the address the guide gave (`…/indexer/amule/api`) never worked, and Medusa needs the trailing slash to keep `/amule` in the address. The in-app help and the integration guide now give the same address, and the guide has a short note for Medusa and other apps (#113).
+
+---
+
 ## [3.10.0] - Rucio, Encrypted aMule Connections, Safer Moves and Deletes
 
 ### ✨ Added
