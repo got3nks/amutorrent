@@ -1,7 +1,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const BaseClientManager = require('../lib/BaseClientManager');
-const { convertEd2kToMagnet } = require('../lib/linkConverter');
+const { convertEd2kToMagnet, convertMagnetToEd2k } = require('../lib/linkConverter');
 const webSocketHandlers = require('../modules/webSocketHandlers');
 
 const MD4 = '0123456789abcdef0123456789abcdef';
@@ -40,6 +40,30 @@ describe('convertEd2kToMagnet', () => {
   it('still takes a bare hash with name and size', () => {
     const { magnetLink } = convertEd2kToMagnet(MD4, 'Sample File.avi', 5);
     assert.equal(magnetLink, `magnet:?xt=urn:btih:${MD4}00000000&dn=Sample%20File.avi&xl=5`);
+  });
+});
+
+describe('convertMagnetToEd2k', () => {
+  const HEX = '0123456789abcdef0123456789abcdef00000000';
+  const BASE32 = 'AERUKZ4JVPG66AJDIVTYTK6N54AAAAAA'; // same padded hash, as Amarr writes it
+
+  it('reads an Amarr-style Base32 hash like its hex twin (#114)', () => {
+    const fromHex = convertMagnetToEd2k(`magnet:?xt=urn:btih:${HEX}&dn=Sample%20File.avi&xl=123`);
+    const fromBase32 = convertMagnetToEd2k(`magnet:?xt=urn:btih:${BASE32}&dn=Sample%20File.avi&xl=123&tr=http%3A%2F%2Ftracker.example`);
+    assert.deepEqual(fromBase32, fromHex);
+    assert.equal(fromBase32.ed2kHash, MD4);
+    assert.equal(fromBase32.magnetHash, HEX);
+  });
+
+  it('still rejects a real BitTorrent hash in Base32', () => {
+    // No ED2K padding: this is not one of ours
+    assert.throws(() => convertMagnetToEd2k('magnet:?xt=urn:btih:MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U&dn=x&xl=1'), /ED2K padding/);
+  });
+
+  it('keeps a % in the file name', () => {
+    // The name was decoded twice, so any % made the add fail with "URI malformed"
+    const { fileName } = convertMagnetToEd2k(`magnet:?xt=urn:btih:${HEX}&dn=100%25%20Sample.mkv&xl=5`);
+    assert.equal(fileName, '100% Sample.mkv');
   });
 });
 

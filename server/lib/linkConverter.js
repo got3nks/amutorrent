@@ -17,7 +17,7 @@
  * Sonarr/Radarr which validate magnet links before sending to download clients.
  */
 
-const { parseEd2kLink } = require('./torrentUtils');
+const { parseEd2kLink, base32ToHex } = require('./torrentUtils');
 
 /**
  * Convert ED2K link or hash to magnet link
@@ -68,10 +68,12 @@ function convertMagnetToEd2k(magnetLink) {
   const xt = params.get('xt') || '';
   let hash, magnetHash;
 
-  // Try new format: urn:btih with padded ED2K hash (40 chars, ending in 00000000)
-  const btihMatch = xt.match(/urn:btih:([a-fA-F0-9]{40})/i);
+  // Try new format: urn:btih with padded ED2K hash (ending in 00000000), in hex
+  // or in Base32 as Amarr writes it (#114)
+  const btihMatch = xt.match(/urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})$/i);
   if (btihMatch) {
-    magnetHash = btihMatch[1].toLowerCase();
+    const btih = btihMatch[1];
+    magnetHash = (btih.length === 32 ? base32ToHex(btih) : btih).toLowerCase();
     // Remove the padding (last 8 zeros) to get the ED2K hash
     if (magnetHash.endsWith('00000000')) {
       hash = magnetHash.substring(0, 32);
@@ -89,7 +91,8 @@ function convertMagnetToEd2k(magnetLink) {
     }
   }
 
-  const fileName = decodeURIComponent(params.get('dn') || 'unknown');
+  // Already decoded by URLSearchParams: decoding again broke names with a '%'
+  const fileName = params.get('dn') || 'unknown';
   const fileSize = params.get('xl') || '0';
 
   // Construct ED2K link
