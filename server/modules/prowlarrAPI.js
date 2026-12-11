@@ -25,6 +25,8 @@ class ProwlarrAPI extends BaseModule {
     this.cachedResults = [];
     this.cachedQuery = '';
     this.cachedTimestamp = 0;
+    // A stalled Prowlarr or indexer would otherwise hang the download
+    this.downloadTimeoutMs = 30000;
   }
 
   /**
@@ -212,7 +214,7 @@ class ProwlarrAPI extends BaseModule {
 
     try {
       // Request without following redirects - Prowlarr may redirect to magnet links
-      const initialResponse = await fetch(rewrittenUrl, { redirect: 'manual' });
+      const initialResponse = await fetch(rewrittenUrl, { redirect: 'manual', signal: AbortSignal.timeout(this.downloadTimeoutMs) });
       const location = initialResponse.headers.get('location');
 
       // Check if it's a redirect to a magnet link
@@ -222,7 +224,7 @@ class ProwlarrAPI extends BaseModule {
           return { magnet: location };
         }
         // Follow HTTP redirect
-        const redirectResponse = await fetch(location);
+        const redirectResponse = await fetch(location, { signal: AbortSignal.timeout(this.downloadTimeoutMs) });
         if (!redirectResponse.ok) {
           throw new Error(`HTTP ${redirectResponse.status}: ${redirectResponse.statusText}`);
         }

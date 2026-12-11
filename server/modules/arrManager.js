@@ -16,6 +16,9 @@ class ArrManager extends BaseModule {
   constructor() {
     super();
     this.stateFilePath = path.join(config.getDataDir(), 'arr-state.json');
+    // A hung Sonarr/Radarr would otherwise stall the scheduler. Generous: the
+    // series list of a large library can be legitimately slow.
+    this.requestTimeoutMs = 60000;
   }
 
   // Read state from JSON file
@@ -103,7 +106,7 @@ class ArrManager extends BaseModule {
 
   // Helper: fetch JSON with error handling
   async fetchJson(url, options = {}) {
-        const resp = await fetch(url, options);
+        const resp = await fetch(url, { signal: AbortSignal.timeout(this.requestTimeoutMs), ...options });
         if (!resp.ok) {
             const text = await resp.text();
             throw new Error(`HTTP ${resp.status} ${resp.statusText}: ${text}`);
