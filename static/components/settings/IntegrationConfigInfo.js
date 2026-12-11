@@ -58,7 +58,7 @@ const IntegrationConfigInfo = ({ title, port, authEnabled, amuleEnabled = true, 
             h('div', {},
               h('p', { className: 'font-medium mb-1' }, 'Torznab Indexer Settings:'),
               h('ul', { className: 'list-disc list-inside space-y-1 ml-2' },
-                h('li', {}, h('strong', {}, 'URL: '), h('code', { className: 'bg-white dark:bg-gray-800 px-1 rounded' }, `http://<host>:${port}/indexer/amule`), ' (<host> can be IP address or container name)'),
+                h('li', {}, h('strong', {}, 'URL: '), h('code', { className: 'bg-white dark:bg-gray-800 px-1 rounded' }, `http://<host>:${port}/indexer/amule/`), ' (<host> can be IP address or container name; keep the trailing slash)'),
                 authEnabled
                   ? h('li', {}, h('strong', {}, 'API Key: '), apiKeyLabel)
                   : h('li', {}, h('strong', {}, 'API Key: '), 'Leave empty (authentication is disabled)')

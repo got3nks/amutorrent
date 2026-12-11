@@ -70,8 +70,9 @@ The Torznab indexer allows *arr applications to search the ED2K network.
 | Field | Value |
 |-------|-------|
 | **Name** | `aMule` (or any name) |
-| **URL** | `http://YOUR-SERVER:4000/indexer/amule/api` |
-| **API Key** | Your web UI password (see note below) |
+| **URL** | `http://YOUR-SERVER:4000/indexer/amule/` |
+| **API Path** | `/api` (the default, under advanced settings) |
+| **API Key** | Your personal API key (see note below) |
 | **Categories** | 5000 (TV) or leave default |
 | **Enable Automatic Search** | Your preference (see [Automatic Search](#step-5-automatic-search-optional)) |
 | **Enable Interactive Search** | Yes |
@@ -89,8 +90,9 @@ The Torznab indexer allows *arr applications to search the ED2K network.
 | Field | Value |
 |-------|-------|
 | **Name** | `aMule` (or any name) |
-| **URL** | `http://YOUR-SERVER:4000/indexer/amule/api` |
-| **API Key** | Your web UI password (see note below) |
+| **URL** | `http://YOUR-SERVER:4000/indexer/amule/` |
+| **API Path** | `/api` (the default, under advanced settings) |
+| **API Key** | Your personal API key (see note below) |
 | **Categories** | 2000 (Movies) or leave default |
 | **Enable Automatic Search** | Your preference |
 | **Enable Interactive Search** | Yes |
@@ -101,6 +103,8 @@ The Torznab indexer allows *arr applications to search the ED2K network.
 > **Note:** Replace `YOUR-SERVER` with your actual server IP/hostname. If running in Docker, use the container name or `host.docker.internal`.
 
 > **Authentication:** If web UI authentication is enabled, the **API Key** field is required. Use your personal API key (found in Settings → Sonarr/Radarr integration info). If authentication is disabled, leave the API Key field empty.
+
+> **Other apps (Medusa, Lidarr, …):** use the same base URL with the trailing slash, `http://YOUR-SERVER:4000/indexer/amule/`. Some apps add `api` to the address themselves, and Medusa needs the trailing slash to keep `/amule`. Use your personal API key, then run the app's own test (in Medusa: Provider Options → Test for results).
 
 ---
 
