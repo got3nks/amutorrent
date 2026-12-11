@@ -249,6 +249,15 @@ class BaseClientManager extends BaseModule {
   }
 
   /**
+   * Capabilities that depend on the connected daemon rather than the client
+   * type (merged over the clientMeta ones for the UI). None by default.
+   * @returns {Object}
+   */
+  getRuntimeCapabilities() {
+    return {};
+  }
+
+  /**
    * Pull the content hash out of a link this client handles, so generic code
    * (e.g. recording ownership) never has to know a specific network's scheme.
    * The default reads an ed2k MD4 (by field, so a 32-hex file name isn't taken

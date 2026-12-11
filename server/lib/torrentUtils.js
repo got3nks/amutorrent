@@ -33,10 +33,13 @@ function base32ToHex(base32) {
 /**
  * Parse magnet URI to extract hash and name
  * @param {string} magnetUri - Magnet URI
- * @returns {Object} { hash, name }
+ * @returns {Object} { hash, hashV2, name }. hash is the v1 btih, hashV2 the
+ *   BitTorrent v2 hash truncated to 40 hex: the id qBittorrent and libtorrent
+ *   use for a v2 or hybrid torrent (#109)
  */
 function parseMagnetUri(magnetUri) {
   let hash = null;
+  let hashV2 = null;
   let name = null;
 
   try {
@@ -51,6 +54,10 @@ function parseMagnetUri(magnetUri) {
       hash = hash.toLowerCase();
     }
 
+    // xt=urn:btmh:1220<sha256 hex>, 1220 being the multihash prefix
+    const v2Match = magnetUri.match(/xt=urn:btmh:1220([a-fA-F0-9]{64})/i);
+    if (v2Match) hashV2 = v2Match[1].substring(0, 40).toLowerCase();
+
     // Extract name from dn= parameter
     const nameMatch = magnetUri.match(/dn=([^&]+)/);
     if (nameMatch) {
@@ -60,7 +67,20 @@ function parseMagnetUri(magnetUri) {
     logger.warn('[torrentUtils] Failed to parse magnet URI:', err.message);
   }
 
-  return { hash, name };
+  return { hash, hashV2, name };
+}
+
+/**
+ * Drop the BitTorrent v2 topics (xt=urn:btmh) from a magnet, for a client that
+ * only knows v1: a hybrid magnet then carries just its btih, which every v1
+ * client accepts (rTorrent before 0.16.25 refused the hybrid form) (#109).
+ * @param {string} magnetUri
+ * @returns {string}
+ */
+function stripV2Topics(magnetUri) {
+  const [head, query = ''] = magnetUri.split('?');
+  const kept = query.split('&').filter(p => !/^xt=urn:btmh:/i.test(p));
+  return `${head}?${kept.join('&')}`;
 }
 
 /**
@@ -197,6 +217,7 @@ function parseEd2kLink(link) {
 module.exports = {
   base32ToHex,
   parseMagnetUri,
+  stripV2Topics,
   parseTorrentBuffer,
   parseEd2kLink
 };

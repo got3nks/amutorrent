@@ -322,6 +322,15 @@ class QBittorrentClient {
   }
 
   /**
+   * Build info, including the libtorrent version (WebAPI 2.3+)
+   * @returns {Promise<Object>}
+   */
+  async getBuildInfo() {
+    await this.ensureLoggedIn();
+    return this._get('/api/v2/app/buildInfo');
+  }
+
+  /**
    * Get application log entries
    * @param {Object} options - Filter options
    * @returns {Promise<Array>} Array of { id, message, timestamp, type }

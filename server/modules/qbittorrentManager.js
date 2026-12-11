@@ -22,6 +22,10 @@ class QbittorrentManager extends BaseClientManager {
    * Initialize qBittorrent client
    * @returns {Promise<boolean>} True if connection successful
    */
+  getRuntimeCapabilities() {
+    return { bittorrentV2: parseInt(this._libtorrentVersion, 10) >= 2 };
+  }
+
   async initClient() {
     // Prevent concurrent connection attempts
     if (this.connectionInProgress) {
@@ -74,6 +78,15 @@ class QbittorrentManager extends BaseClientManager {
 
       // Stop reconnection attempts
       this.clearReconnect();
+
+      // BitTorrent v2 needs a libtorrent 2.x build; the same qBittorrent version
+      // can be built on libtorrent 1.2 (#109)
+      try {
+        this._libtorrentVersion = (await newClient.getBuildInfo())?.libtorrent || null;
+      } catch (err) {
+        this._libtorrentVersion = null;
+        this.warn(`⚠️ Could not read qBittorrent's libtorrent version: ${err.message}`);
+      }
 
       // Cache listen port from preferences (not available in server_state)
       try {

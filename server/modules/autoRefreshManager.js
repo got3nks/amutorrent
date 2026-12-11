@@ -217,7 +217,7 @@ class AutoRefreshManager extends BaseModule {
           name: mgr.displayName,
           connected: !!mgr.isConnected(),
           color: mgr._clientConfig?.color || null,
-          capabilities: clientMeta.get(ct).capabilities,
+          capabilities: { ...clientMeta.get(ct).capabilities, ...mgr.getRuntimeCapabilities?.() },
           // Runtime capability, unlike the static clientMeta ones above: it
           // depends on how old the connected daemon is, so the UI can hide the
           // shared-folder editor rather than let a request fail (#530).

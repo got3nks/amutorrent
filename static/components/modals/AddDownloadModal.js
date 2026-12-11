@@ -11,7 +11,8 @@ import { Button, Select, Textarea, Icon, Input, IconButton, ClientIcon, BitTorre
 import { useStaticData } from '../../contexts/StaticDataContext.js';
 import { useBitTorrentClientSelector } from '../../hooks/useBitTorrentClientSelector.js';
 import { useInstanceSelector } from '../../hooks/useInstanceSelector.js';
-import { LINK_SCHEME_LABELS, MAGNET_SCHEME } from '../../utils/constants.js';
+import { LINK_SCHEME_LABELS, MAGNET_SCHEME, ED2K_SCHEME } from '../../utils/constants.js';
+import { magnetKind } from '../../utils/magnetKind.js';
 
 const { createElement: h, useState, useRef, useEffect } = React;
 
@@ -32,15 +33,6 @@ const AddDownloadModal = ({
   onClose,
   initialTorrentFiles = []
 }) => {
-  // Get BitTorrent client selection state (instance-aware)
-  const {
-    connectedClients: btClients,
-    hasBitTorrentClient,
-    showClientSelector,
-    selectedClientId,
-    selectedClient,
-    selectClient
-  } = useBitTorrentClientSelector();
   // Get unified categories and instance metadata from context
   const { dataCategories: categories, instances, isTypeConnected } = useStaticData();
 
@@ -71,6 +63,27 @@ const AddDownloadModal = ({
   const [customSavePath, setCustomSavePath] = useState('');
   const fileInputRef = useRef(null);
 
+  // When every torrent-bound link is BitTorrent v2 only, offer only the clients
+  // that support v2; in a mixed paste, mark them (#109)
+  const pastedMagnetKinds = links.split('\n').map(l => l.trim())
+    .filter(l => l.toLowerCase().startsWith(MAGNET_SCHEME)).map(magnetKind);
+  const hasV2Links = pastedMagnetKinds.includes('torrentV2');
+  const onlyV2Torrents = hasV2Links && torrentFiles.length === 0
+    && pastedMagnetKinds.every(k => k === 'torrentV2' || k === 'ed2k');
+
+  // Get BitTorrent client selection state (instance-aware)
+  const {
+    connectedClients: btClients,
+    hasBitTorrentClient,
+    showClientSelector,
+    selectedClientId,
+    selectedClient,
+    selectClient
+  } = useBitTorrentClientSelector({ v2Only: onlyV2Torrents });
+  const pickerClients = hasV2Links && !onlyV2Torrents
+    ? btClients.map(c => c.supportsV2 ? { ...c, name: `${c.name} (v2)`, shortName: `${c.shortName} (v2)` } : c)
+    : btClients;
+
   // Seed torrent files from global drag-and-drop
   useEffect(() => {
     if (initialTorrentFiles.length > 0) {
@@ -97,24 +110,39 @@ const AddDownloadModal = ({
   // path. magnet is torrent even when no BitTorrent instance is configured.
   const isTorrentScheme = (scheme) => scheme === MAGNET_SCHEME || allInstances.some(i => (i.capabilities?.linkSchemes || []).includes(scheme) && i.capabilities?.trackers);
 
-  const ed2kLinks = [], magnetLinks = [], unroutableLinks = [], invalidLinks = [];
+  // An ED2K magnet goes down the ed2k path as if it were an ed2k:// link (the
+  // server converts it); other magnets by what they carry (#109)
+  const kindOf = (line) => schemeOf(line) === MAGNET_SCHEME ? magnetKind(line) : null;
+  const routeScheme = (line) => kindOf(line) === 'ed2k' ? ED2K_SCHEME : schemeOf(line);
+
+  const ed2kLinks = [], magnetLinks = [], v2Links = [], unroutableLinks = [], invalidLinks = [];
   for (const line of links.split('\n').map(l => l.trim()).filter(Boolean)) {
     const scheme = schemeOf(line);
     if (!scheme) { invalidLinks.push(line); continue; }
-    if (isTorrentScheme(scheme)) { magnetLinks.push(line); continue; } // the magnet / BitTorrent path
+    const kind = kindOf(line);
+    if (kind === 'torrentV2') { v2Links.push(line); continue; }
+    if (isTorrentScheme(scheme) && kind !== 'ed2k') { magnetLinks.push(line); continue; } // the magnet / BitTorrent path
     // ed2k-path link: routable only if a connected instance accepts its scheme;
     // otherwise it can't be added right now (e.g. a rucio: link with Rucio
     // offline) and is reported rather than silently dropped on submit.
-    if (connectedAccepting(scheme).length > 0) ed2kLinks.push(line);
+    if (connectedAccepting(routeScheme(line)).length > 0) ed2kLinks.push(line);
     else unroutableLinks.push(line);
   }
+
+  // BitTorrent v2-only magnets need a client that supports v2 (qBittorrent on
+  // libtorrent 2): the selected one when it does, else the first that does
+  const supportsV2 = (id) => !!instances[id]?.capabilities?.bittorrentV2;
+  const v2Target = v2Links.length === 0 ? null
+    : supportsV2(selectedClientId) ? { id: selectedClientId, type: selectedClient?.type, name: selectedClient?.name }
+      : (allInstances.find(i => i.connected && supportsV2(i.id)) || null);
+  if (v2Links.length > 0 && !v2Target) unroutableLinks.push(...v2Links.splice(0));
 
   // Group the ed2k-path links by scheme and resolve the instance each group goes
   // to (the selected accepting one, else the first) — shared by the summary and
   // the submit so the two can't describe/route differently.
   const ed2kGroupsByScheme = () => {
     const groups = {};
-    for (const link of ed2kLinks) (groups[schemeOf(link)] ||= []).push(link);
+    for (const link of ed2kLinks) (groups[routeScheme(link)] ||= []).push(link);
     return groups;
   };
   const ed2kTargetFor = (scheme) => {
@@ -126,7 +154,7 @@ const AddDownloadModal = ({
   const hasEd2kLinks = ed2kLinks.length > 0;
   const hasMagnetLinks = magnetLinks.length > 0 && hasBitTorrentClient;
   const hasTorrentFiles = torrentFiles.length > 0 && hasBitTorrentClient;
-  const canSubmit = hasEd2kLinks || hasMagnetLinks || hasTorrentFiles;
+  const canSubmit = hasEd2kLinks || hasMagnetLinks || hasTorrentFiles || v2Links.length > 0;
 
   // Check if selected BT client supports custom save path
   const selectedClientCaps = selectedClient ? (instances[selectedClientId]?.capabilities || {}) : {};
@@ -165,6 +193,12 @@ const AddDownloadModal = ({
     // Add magnet links if any (pass instanceId + clientType + optional savePath)
     if (magnetLinks.length > 0 && hasBitTorrentClient && onAddMagnetLinks) {
       onAddMagnetLinks(magnetLinks, finalLabel, selectedClientId, selectedClient?.type, effectiveSavePath);
+    }
+
+    // v2-only magnets to the client that supports v2 (a custom path only when it
+    // is the selected client, whose path options the form shows)
+    if (v2Links.length > 0 && v2Target && onAddMagnetLinks) {
+      onAddMagnetLinks(v2Links, finalLabel, v2Target.id, v2Target.type, v2Target.id === selectedClientId ? effectiveSavePath : null);
     }
 
     // Add torrent files if any (pass instanceId + clientType + optional savePath)
@@ -295,6 +329,9 @@ const AddDownloadModal = ({
           parts.push(prefix);
         }
       }
+    }
+    if (v2Links.length > 0) {
+      parts.push(`${v2Links.length} BitTorrent v2 link${v2Links.length > 1 ? 's' : ''} → ${v2Target.name || v2Target.id}`);
     }
     if (torrentFiles.length > 0) {
       let prefix = `${torrentFiles.length} torrent file${torrentFiles.length > 1 ? 's' : ''}`;
@@ -447,7 +484,7 @@ const AddDownloadModal = ({
 
           // BitTorrent client selector - visible when 2+ BT instances and BT downloads
           (() => {
-            const hasBtDownloads = magnetLinks.length > 0 || torrentFiles.length > 0;
+            const hasBtDownloads = magnetLinks.length > 0 || v2Links.length > 0 || torrentFiles.length > 0;
             if (!hasBtDownloads || !showClientSelector) return null;
 
             return h('div', null,
@@ -455,7 +492,7 @@ const AddDownloadModal = ({
                 'BitTorrent Client'
               ),
               h(BitTorrentClientSelector, {
-                connectedClients: btClients,
+                connectedClients: pickerClients,
                 selectedClientId,
                 onSelectClient: selectClient,
                 showSelector: showClientSelector,
@@ -483,7 +520,7 @@ const AddDownloadModal = ({
 
           // Category options toggle - only show when content is entered and at least one client is connected
           (() => {
-            const hasDownloads = ed2kLinks.length > 0 || magnetLinks.length > 0 || torrentFiles.length > 0;
+            const hasDownloads = ed2kLinks.length > 0 || magnetLinks.length > 0 || v2Links.length > 0 || torrentFiles.length > 0;
             // Routable ed2k content (hasEd2kLinks is already filtered) or a BT client.
             const hasConnectedClient = hasEd2kLinks || hasBitTorrentClient;
             const showOptionsSection = hasDownloads && hasConnectedClient;
@@ -531,7 +568,7 @@ const AddDownloadModal = ({
 
           // Custom save path — independent section (only for capable BT clients with BT downloads)
           (() => {
-            const hasBtDownloads = magnetLinks.length > 0 || torrentFiles.length > 0;
+            const hasBtDownloads = magnetLinks.length > 0 || v2Links.length > 0 || torrentFiles.length > 0;
             if (!supportsCustomPath || !hasBtDownloads) return null;
 
             if (!showSavePath) {

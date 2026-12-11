@@ -297,6 +297,7 @@ export const LINK_SCHEME_LABELS = {
 // "invalid") even when no BitTorrent instance is configured. Networks layered on
 // top declare their own schemes through the linkSchemes capability instead.
 export const MAGNET_SCHEME = 'magnet:?';
+export const ED2K_SCHEME = 'ed2k://';
 
 export const CLIENT_NAMES = {
   amule: { name: 'aMule', shortName: 'aMu' },

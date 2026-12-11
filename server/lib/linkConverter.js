@@ -61,49 +61,47 @@ function convertEd2kToMagnet(hashOrLink, fileName = null, fileSize = null) {
  * @throws {Error} If magnet link is not an ED2K magnet
  */
 function convertMagnetToEd2k(magnetLink) {
-  // Parse magnet link
   const params = new URLSearchParams(magnetLink.split('?')[1] || '');
-
-  // Extract hash from xt parameter
-  const xt = params.get('xt') || '';
+  // A magnet can list several exact topics (an ED2K one next to a btih, say)
+  const topics = params.getAll('xt');
+  const topic = (re) => topics.map(t => t.match(re)).find(Boolean);
   let hash, magnetHash;
 
-  // Try new format: urn:btih with padded ED2K hash (ending in 00000000), in hex
-  // or in Base32 as Amarr writes it (#114)
-  const btihMatch = xt.match(/urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})$/i);
-  if (btihMatch) {
-    const btih = btihMatch[1];
-    magnetHash = (btih.length === 32 ? base32ToHex(btih) : btih).toLowerCase();
-    // Remove the padding (last 8 zeros) to get the ED2K hash
-    if (magnetHash.endsWith('00000000')) {
-      hash = magnetHash.substring(0, 32);
-    } else {
+  // urn:btih with the padded ED2K hash (ending in 00000000), in hex or in
+  // Base32 as Amarr writes it (#114)
+  const btih = topic(/^urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})$/i);
+  // urn:ed2k (and its urn:ed2khash alias), as eMule and aMule write magnets
+  const ed2k = topic(/^urn:ed2k(?:hash)?:([a-fA-F0-9]{32})$/i);
+  if (ed2k) {
+    hash = ed2k[1].toLowerCase();
+    magnetHash = hash;
+  } else if (btih) {
+    magnetHash = (btih[1].length === 32 ? base32ToHex(btih[1]) : btih[1]).toLowerCase();
+    if (!magnetHash.endsWith('00000000')) {
       throw new Error('Invalid magnet link: BitTorrent hash does not have ED2K padding');
     }
+    hash = magnetHash.substring(0, 32);
   } else {
-    // Try legacy format: urn:ed2k
-    const ed2kMatch = xt.match(/urn:ed2k:([a-fA-F0-9]+)/i);
-    if (ed2kMatch) {
-      hash = ed2kMatch[1].toLowerCase();
-      magnetHash = hash;
-    } else {
-      throw new Error('Invalid magnet link: not an ED2K magnet (expected urn:btih with padding or urn:ed2k)');
-    }
+    throw new Error('Invalid magnet link: not an ED2K magnet (expected urn:btih with padding or urn:ed2k)');
   }
 
+  // Same rules as aMule's own magnet conversion: a size is required, the name
+  // falls back to a placeholder and may not contain the link separator.
   // Already decoded by URLSearchParams: decoding again broke names with a '%'
-  const fileName = params.get('dn') || 'unknown';
-  const fileSize = params.get('xl') || '0';
+  const fileName = params.get('dn') || 'FileName.ext';
+  const fileSize = parseInt(params.get('xl'), 10);
+  if (!(fileSize > 0)) throw new Error('Invalid magnet link: no file size (xl)');
+  if (fileName.includes('|')) throw new Error('Invalid magnet link: file name contains "|"');
 
-  // Construct ED2K link
-  const ed2kLink = `ed2k://|file|${fileName}|${fileSize}|${hash}|/`;
+  const aich = topic(/^urn:aich:([a-zA-Z2-7]{32})$/i);
+  const ed2kLink = `ed2k://|file|${fileName}|${fileSize}|${hash}|${aich ? `h=${aich[1].toUpperCase()}|` : ''}/`;
 
   return {
     ed2kLink,
     ed2kHash: hash,
-    magnetHash: magnetHash,
+    magnetHash,
     fileName,
-    fileSize: parseInt(fileSize, 10)
+    fileSize
   };
 }
 

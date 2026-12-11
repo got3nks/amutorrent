@@ -20,7 +20,8 @@ const registry = require('../lib/ClientRegistry');
 const clientMeta = require('../lib/clientMeta');
 const { itemKey } = require('../lib/itemKey');
 const { movesSharedForCategoryChange, clientManagesDeletion, clientCanMoveFiles, deletesAsShare } = require('../lib/sharedFilePolicy');
-const { parseTorrentBuffer } = require('../lib/torrentUtils');
+const { parseTorrentBuffer, parseMagnetUri, stripV2Topics } = require('../lib/torrentUtils');
+const { convertMagnetToEd2k } = require('../lib/linkConverter');
 const geoIPManager = require('./geoIPManager');
 const authManager = require('./authManager');
 const categoryManager = require('../lib/CategoryManager');
@@ -705,9 +706,12 @@ class WebSocketHandlers extends BaseModule {
       const links = data.links;
       const username = context.clientInfo.username !== 'unknown' ? context.clientInfo.username : null;
 
+      // ED2K magnets (urn:ed2k, or our padded btih) become ed2k:// links, which
+      // aMule and Rucio both take and which history and ownership can read (#109)
       const cleaned = links
         .map(s => String(s).trim())
-        .filter(Boolean);
+        .filter(Boolean)
+        .map(s => /^magnet:/i.test(s) ? convertMagnetToEd2k(s).ed2kLink : s);
 
       if (cleaned.length === 0) {
         context.send({ type: 'error', message: 'No ED2K links provided' });
@@ -794,14 +798,24 @@ class WebSocketHandlers extends BaseModule {
       const addOptions = { categoryName: label || '', savePath: directory, priority: category?.priority, start: true, username };
       const clientName = manager.displayName;
 
+      const supportsV2 = !!manager.getRuntimeCapabilities?.().bittorrentV2;
       for (const magnetUri of links) {
         try {
-          context.log(`Adding magnet link to ${clientName}: ${magnetUri.substring(0, 60)}... (category: ${label || 'none'}${directory ? `, path: ${directory}` : ''})`);
-          await manager.addMagnet(magnetUri, addOptions);
+          // A client without BitTorrent v2 can't take a v2-only magnet (rTorrent
+          // even fails silently), and takes a hybrid one by its btih (#109)
+          const { hash: v1Hash, hashV2 } = parseMagnetUri(magnetUri);
+          if (!v1Hash && hashV2 && !supportsV2) {
+            throw new Error(`${clientName} does not support BitTorrent v2-only links`);
+          }
+          const link = hashV2 && !supportsV2 ? stripV2Topics(magnetUri) : magnetUri;
+          context.log(`Adding magnet link to ${clientName}: ${link.substring(0, 60)}... (category: ${label || 'none'}${directory ? `, path: ${directory}` : ''})`);
+          await manager.addMagnet(link, addOptions);
           results.push({ link: magnetUri, success: true });
           if (context.clientInfo.userId && this.userManager) {
-            const hash = manager.hashFromLink?.(magnetUri);
-            if (hash) {
+            // A v2-capable client keys a v2 or hybrid torrent by its truncated v2
+            // hash once the metadata arrives, so own that id too
+            const hashes = [manager.hashFromLink?.(link), supportsV2 ? hashV2 : null].filter(Boolean);
+            for (const hash of hashes) {
               this.userManager.recordOwnership(itemKey(manager.instanceId, hash), context.clientInfo.userId);
             }
           }

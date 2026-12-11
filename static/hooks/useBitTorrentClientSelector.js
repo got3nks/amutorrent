@@ -14,9 +14,11 @@ import { CLIENT_NAMES, MAGNET_SCHEME } from '../utils/constants.js';
 
 /**
  * Hook for BitTorrent client instance selection
+ * @param {Object} [options]
+ * @param {boolean} [options.v2Only] - Offer only clients that support BitTorrent v2
  * @returns {Object} Client selection state and helpers
  */
-export function useBitTorrentClientSelector() {
+export function useBitTorrentClientSelector({ v2Only = false } = {}) {
   const { instances, instancesAcceptingScheme } = useStaticData();
 
   // Connected instances that take magnet links (and so torrents)
@@ -29,10 +31,12 @@ export function useBitTorrentClientSelector() {
         name: inst.name || CLIENT_NAMES[inst.type]?.name || inst.type,
         shortName: inst.name || CLIENT_NAMES[inst.type]?.shortName || inst.type,
         color: inst.color,
-        order: inst.order
+        order: inst.order,
+        supportsV2: !!inst.capabilities?.bittorrentV2
       }))
+      .filter(c => !v2Only || c.supportsV2)
       .sort((a, b) => a.order - b.order)
-  }, [instances, instancesAcceptingScheme]);
+  }, [instances, instancesAcceptingScheme, v2Only]);
 
   // Whether any BitTorrent client is available
   const hasBitTorrentClient = connectedClients.length > 0;
