@@ -22,11 +22,13 @@ WORKDIR /usr/src/app
 # (b) bumping an unpinned git dep (e.g. amule-ec-node#main) by updating the
 # resolved SHA in the lockfile correctly invalidates this layer — without it,
 # Docker would reuse the cached npm install even when the upstream dep moved.
-# Build tools needed for better-sqlite3 native addon, removed after.
+# Build tools needed for better-sqlite3 native addon, removed after, with the
+# node-gyp headers, npm cache and object files (only the .node file is loaded).
 COPY server/package.json server/package-lock.json ./server/
 RUN apk add --no-cache --virtual .build-deps make g++ python3 && \
     npm ci --prefix server --omit=dev && \
-    apk del .build-deps
+    apk del .build-deps && \
+    rm -rf /root/.cache /root/.npm /tmp/* server/node_modules/*/build/Release/obj*
 
 # Copy server source code (changes here don't invalidate npm install cache)
 COPY server/server.js ./server/
