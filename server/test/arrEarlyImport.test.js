@@ -142,6 +142,22 @@ describe('qBittorrent category for a finished file (#100)', () => {
     assert.equal(body[0].content_path, '/downloads/shared/Placeholder.Movie.mkv');
   });
 
+  // The stored category only breaks a tie: the folder stays the truth when the
+  // download was moved, or its category renamed, outside this API.
+  it('follows a file moved to another category after it was added', async () => {
+    const body = await torrentsInfo([{ id: 0, title: 'Default', path: '' }], '/downloads/series', undefined, 'Movies');
+    assert.equal(body[0].category, 'Series');
+  });
+
+  it('follows a category renamed after the download was added', async () => {
+    const renamed = [
+      { id: 0, title: 'all', path: '/downloads/incoming' },
+      { id: 2, title: 'Films', path: '/downloads/movies' }
+    ];
+    const body = await torrentsInfo([{ id: 0, title: 'Default', path: '' }], '/downloads/movies', 'Films', 'Movies', renamed);
+    assert.equal(body.length, 1, 'a Films filter should find the file in the Films folder');
+  });
+
   it('puts a file outside every category folder in aMule category 0', async () => {
     const body = await torrentsInfo([{ id: 0, title: 'Default', path: '' }], '/elsewhere', 'all');
     assert.equal(body.length, 1);

@@ -389,42 +389,22 @@ class QBittorrentHandler {
   }
 
   /**
-   * A finished file has no aMule category id. Prefer the category recorded
-   * when it was added, because folder matching is ambiguous when categories
-   * share a save path. Downloads without a stored mapping still use the path
-   * fallback needed for categories created through this API (#100).
+   * A finished file has no aMule category id, only the id our category list
+   * derived from its folder, and our list may lack categories created through
+   * this API. Match its folder against aMule's own categories instead (#100).
+   * When several categories share that folder, the one the download was added
+   * with wins (#111).
    */
   async _resolveCategory(download) {
     if (!download.downloading && download.filePath) {
-      const ed2kHash = download.fileHash || download.EC_TAG_PARTFILE_HASH;
-      const storedCategoryName = ed2kHash
-        ? this.hashStore?.getMapping?.(ed2kHash)?.category
-        : null;
-
-      if (storedCategoryName) {
-        const [storedCategory, pathCategory] = await Promise.all([
-          this.getCategoryByName(storedCategoryName),
-          this._getCategoryByDir(download.filePath)
-        ]);
-        const category = storedCategory || pathCategory || await this.getCategoryById(0);
-
-        if (category) {
-          return {
-            ...category,
-            title: storedCategoryName,
-            path: pathCategory?.path || category.path || ''
-          };
-        }
-
-        return { title: storedCategoryName, path: '' };
-      }
-
-      return (await this._getCategoryByDir(download.filePath)) || this.getCategoryById(0);
+      const hash = download.fileHash || download.EC_TAG_PARTFILE_HASH;
+      const addedWith = hash ? this.hashStore?.getMapping?.(hash)?.category : null;
+      return (await this._getCategoryByDir(download.filePath, addedWith)) || this.getCategoryById(0);
     }
     return this.getCategoryById(download.category || download.EC_TAG_PARTFILE_CAT || 0);
   }
 
-  async _getCategoryByDir(dir) {
+  async _getCategoryByDir(dir, preferredTitle = null) {
     await this.waitForCategoryInit();
     const trim = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '');
     const fileDir = trim(dir);
@@ -432,7 +412,9 @@ class QBittorrentHandler {
     for (const cat of this.categoriesCache) {
       const catDir = cat.path ? trim(cat.path) : '';
       if (!catDir || (fileDir !== catDir && !fileDir.startsWith(catDir + '/'))) continue;
-      if (!best || catDir.length > trim(best.path).length) best = cat;
+      const longer = !best || catDir.length > trim(best.path).length;
+      const tieWon = best && catDir.length === trim(best.path).length && cat.title === preferredTitle;
+      if (longer || tieWon) best = cat;
     }
     return best;
   }
