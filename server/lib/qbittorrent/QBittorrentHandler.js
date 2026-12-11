@@ -392,15 +392,19 @@ class QBittorrentHandler {
    * A finished file has no aMule category id, only the id our category list
    * derived from its folder, and our list may lack categories created through
    * this API. Match its folder against aMule's own categories instead (#100).
+   * When several categories share that folder, the one the download was added
+   * with wins (#111).
    */
   async _resolveCategory(download) {
     if (!download.downloading && download.filePath) {
-      return (await this._getCategoryByDir(download.filePath)) || this.getCategoryById(0);
+      const hash = download.fileHash || download.EC_TAG_PARTFILE_HASH;
+      const addedWith = hash ? this.hashStore?.getMapping?.(hash)?.category : null;
+      return (await this._getCategoryByDir(download.filePath, addedWith)) || this.getCategoryById(0);
     }
     return this.getCategoryById(download.category || download.EC_TAG_PARTFILE_CAT || 0);
   }
 
-  async _getCategoryByDir(dir) {
+  async _getCategoryByDir(dir, preferredTitle = null) {
     await this.waitForCategoryInit();
     const trim = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '');
     const fileDir = trim(dir);
@@ -408,7 +412,9 @@ class QBittorrentHandler {
     for (const cat of this.categoriesCache) {
       const catDir = cat.path ? trim(cat.path) : '';
       if (!catDir || (fileDir !== catDir && !fileDir.startsWith(catDir + '/'))) continue;
-      if (!best || catDir.length > trim(best.path).length) best = cat;
+      const longer = !best || catDir.length > trim(best.path).length;
+      const tieWon = best && catDir.length === trim(best.path).length && cat.title === preferredTitle;
+      if (longer || tieWon) best = cat;
     }
     return best;
   }
@@ -963,6 +969,14 @@ class QBittorrentHandler {
           const finalHash = ed2kHash || hash;
           const result = await manager.setCategoryOrLabel(finalHash, { categoryName: category });
           if (result?.success) {
+            const mapping = this.hashStore?.getMapping?.(finalHash);
+            if (mapping && typeof this.hashStore?.setMapping === 'function') {
+              this.hashStore.setMapping(finalHash, mapping.magnet_hash, {
+                fileName: mapping.file_name,
+                category,
+                addedAt: mapping.added_at
+              });
+            }
             logger.log(`[qBittorrent] setCategory: ${finalHash} → "${category}"`);
           } else {
             logger.warn(`[qBittorrent] setCategory failed for ${hash}: ${result?.error || 'unknown'}`);
