@@ -15,6 +15,7 @@ import { Icon, FlagIcon, Tooltip, IconButton, LoadingSpinner } from '../common/i
 import { formatBytes } from '../../utils/index.js';
 import { formatFieldName, formatFieldValue } from '../../utils/fieldFormatters.js';
 import { TRACKER_CONFIGS } from '../../utils/fieldRegistry.js';
+import { DL_STATE_LABELS, UL_STATE_LABELS, SOURCE_FROM_LABELS } from '../../utils/amuleStates.js';
 
 const { createElement: h, useState, useMemo } = React;
 
@@ -249,24 +250,6 @@ const normalizePeer = (peer) => {
     downloadRate,
     uploadRate
   };
-};
-
-// Download state labels for aMule sources
-const DL_STATE_LABELS = {
-  0: 'Downloading', 1: 'On Queue', 2: 'Connected', 3: 'Connecting',
-  4: 'Wait Callback', 5: 'Req Hashset', 6: 'No Needed Parts', 7: 'Too Many Conns',
-  8: 'Too Many Conns IP', 9: 'Low to Low ID', 10: 'Banned', 11: 'Error',
-  12: 'Wait Callback (Kad)', 13: 'None'
-};
-
-const UL_STATE_LABELS = {
-  0: 'Uploading', 1: 'On Queue', 2: 'Wait Callback', 3: 'Connecting',
-  4: 'Pending', 5: 'Low to Low ID', 6: 'Banned', 7: 'Error', 8: 'None'
-};
-
-const SOURCE_FROM_LABELS = {
-  0: '-', 1: 'Server', 2: 'Remote', 3: 'Kad',
-  4: 'Exchange', 5: 'Passive', 6: 'Link', 7: 'Seeds', 8: 'Search'
 };
 
 /**
