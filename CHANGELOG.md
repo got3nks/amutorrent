@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.11.2] - Hybrid Torrents in History, Peers Right After Connecting
+
+### 🐛 Fixed
+
+- **Hybrid torrents on libtorrent 2 dropped out of history.** qBittorrent and Deluge built on libtorrent 2 list a hybrid torrent (BitTorrent v1 and v2) by its v2 hash when it is added from a `.torrent` file, and qBittorrent also when it is added from a magnet link. aMuTorrent recorded it under the v1 hash, so its history entry was marked missing and the "download finished" notification and event script never ran. With user management on, the user who added it could not pause or delete it. aMuTorrent now records the torrent under the hash the client uses. This applies to torrents added from the web interface and from Prowlarr.
+- **Peers were missing for a few seconds after opening the web interface.** While no browser is connected, aMuTorrent does not fetch torrent peers. A browser that connected then showed no peers until the next update, and peers of idle torrents only after the next tracker refresh. In that time the info window showed no peers table, and Shared Files and Uploads could disagree. The peers are now fetched as soon as the first browser connects.
+- **Deluge peers showed the port as part of the address.** The address now shows the IP only, and the port is shown separately.
+
+---
+
 ## [3.11.1] - Upload Lists That Agree, Correct aMule Source States
 
 ### 🐛 Fixed
