@@ -310,6 +310,7 @@ class BaseClientManager extends BaseModule {
 
     const runPass = async () => {
       if (generation !== this._trackerRefreshGeneration) return;
+      this._trackerRefreshTimer = null;   // null while a pass runs
       try {
         await this.refreshAllTrackers();
       } finally {
@@ -318,7 +319,18 @@ class BaseClientManager extends BaseModule {
         }
       }
     };
+    this._runTrackerPass = runPass;
     await runPass();
+  }
+
+  /**
+   * Run the next tracker/peer pass now instead of after the pause. No-op while
+   * a pass runs or the loop is stopped.
+   */
+  refreshTrackersSoon() {
+    if (!this._trackerRefreshRunning || !this._trackerRefreshTimer) return;
+    clearTimeout(this._trackerRefreshTimer);
+    this._runTrackerPass();
   }
 
   /**

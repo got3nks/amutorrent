@@ -79,6 +79,17 @@ class AutoRefreshManager extends BaseModule {
     this._lastDataFetch = 0;
   }
 
+  /**
+   * The first browser connected. While nobody reads, torrent peers are not
+   * fetched, so the snapshot it just got has none: fetch them now rather than
+   * after the next data interval and tracker pause.
+   */
+  onDemandResumed() {
+    this.markDataStale();
+    registry.forEach(m => m.refreshTrackersSoon?.());
+    this._runCycleOnce().catch(err => this.warn('⚠️  Refresh after connect failed:', logger.errorDetail(err)));
+  }
+
   // Auto-refresh loop
   async autoRefreshLoop() {
     try {

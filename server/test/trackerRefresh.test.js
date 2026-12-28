@@ -86,6 +86,31 @@ describe('tracker refresh loop', () => {
     m.stopTrackerRefresh();
     assert.ok(m.scans.length > before);
   });
+
+  it('runs the next pass at once when asked, instead of after the pause', async () => {
+    // While nobody reads, peers are dropped; a browser that connects should
+    // not wait out the pause to get them back.
+    const m = makeManager({ items: [item('a')] });
+    m._trackerRefreshIntervalMs = 60000;
+    m.startTrackerRefresh();
+    await sleep(10);
+    m.refreshTrackersSoon();
+    await sleep(10);
+    m.stopTrackerRefresh();
+    assert.equal(m.scans.length, 2);
+  });
+
+  it('does not start a second pass while one runs', async () => {
+    const m = makeManager({ items: [item('a')], scanMs: 40 });
+    m._trackerRefreshIntervalMs = 60000;
+    m.startTrackerRefresh();
+    await sleep(10);
+    m.refreshTrackersSoon();
+    await sleep(60);
+    m.stopTrackerRefresh();
+    assert.equal(m.maxRunning, 1);
+    assert.equal(m.scans.length, 1);
+  });
 });
 
 describe('which torrents a pass scans', () => {

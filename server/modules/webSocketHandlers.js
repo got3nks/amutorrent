@@ -288,8 +288,10 @@ class WebSocketHandlers extends BaseModule {
       context.send({ type: 'batch-update', data: filtered });
       context.debug('Sent cached batch update to new client');
     }
-    // The cache may be a data interval old; fetch current lists next cycle.
-    autoRefreshManager.markDataStale();
+    // The cache may be a data interval old; fetch current lists next cycle,
+    // or now if nobody was reading until this client
+    if (autoRefreshManager.wss?.clients?.size === 1) autoRefreshManager.onDemandResumed();
+    else autoRefreshManager.markDataStale();
 
     // Periodic session re-validation (every 5 minutes)
     let sessionHeartbeat = null;
