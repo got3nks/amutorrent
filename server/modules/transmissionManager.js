@@ -575,11 +575,12 @@ class TransmissionManager extends BaseClientManager {
       }
     }
 
-    // Track in history
     const parsed = parseMagnetUri(magnetUri);
-    if (parsed.hash) {
-      this.trackDownload(parsed.hash, parsed.name || 'Magnet download', null, options.username, label || null);
+    const ids = this._torrentIds(parsed, added?.hashString);
+    if (ids[0]) {
+      this.trackDownload(ids[0], parsed.name || 'Magnet download', null, options.username, label || null);
     }
+    return ids;
   }
 
   /**
@@ -606,11 +607,12 @@ class TransmissionManager extends BaseClientManager {
       }
     }
 
-    // Track in history
     const parsed = parseTorrentBuffer(torrentData);
-    if (parsed.hash) {
-      this.trackDownload(parsed.hash, parsed.name || 'Torrent download', parsed.size, options.username, label || null);
+    const ids = this._torrentIds(parsed, added?.hashString);
+    if (ids[0]) {
+      this.trackDownload(ids[0], parsed.name || 'Torrent download', parsed.size, options.username, label || null);
     }
+    return ids;
   }
 
   // ============================================================================

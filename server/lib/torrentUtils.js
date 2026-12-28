@@ -87,10 +87,12 @@ function stripV2Topics(magnetUri) {
  * Parse torrent file buffer to extract info hash, name, and size
  * Uses minimal bencode parsing
  * @param {Buffer} torrentData - Raw torrent file data
- * @returns {Object} { hash, name, size }
+ * @returns {Object} { hash, hashV2, name, size }. hashV2 is the truncated v2
+ *   hash of a v2 or hybrid torrent, the id libtorrent 2 clients list it under.
  */
 function parseTorrentBuffer(torrentData) {
   let hash = null;
+  let hashV2 = null;
   let name = null;
   let size = null;
 
@@ -140,6 +142,9 @@ function parseTorrentBuffer(torrentData) {
       // Extract info dict and compute SHA1 hash
       const infoDict = torrentData.slice(dictStart, pos);
       hash = crypto.createHash('sha1').update(infoDict).digest('hex').toLowerCase();
+      if (infoDict.includes('12:meta versioni2e')) {
+        hashV2 = crypto.createHash('sha256').update(infoDict).digest('hex').substring(0, 40);
+      }
 
       // Try to extract name from the info dict
       const nameMatch = dataStr.match(/4:name(\d+):/);
@@ -179,7 +184,7 @@ function parseTorrentBuffer(torrentData) {
     logger.warn('[torrentUtils] Failed to parse torrent file:', err.message);
   }
 
-  return { hash, name, size };
+  return { hash, hashV2, name, size };
 }
 
 /**

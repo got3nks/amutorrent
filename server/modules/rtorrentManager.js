@@ -510,6 +510,7 @@ class RtorrentManager extends BaseClientManager {
     if (hash) {
       this.trackDownload(hash, name || 'Magnet download', null, options.username, rtOptions.label || null);
     }
+    return this._torrentIds({ hash });
   }
 
   /**
@@ -534,6 +535,7 @@ class RtorrentManager extends BaseClientManager {
     if (hash) {
       this.trackDownload(hash, name || 'Torrent download', size, options.username, rtOptions.label || null);
     }
+    return this._torrentIds({ hash });
   }
 
   /**

@@ -541,11 +541,12 @@ class QbittorrentManager extends BaseClientManager {
     const addOptions = this._buildAddOptions(options);
     await this.client.addMagnet(magnetUri, addOptions);
 
-    // Track in history
-    const { hash, name } = parseMagnetUri(magnetUri);
-    if (hash) {
-      this.trackDownload(hash, name || 'Magnet download', null, options.username, addOptions.category || null);
+    const parsed = parseMagnetUri(magnetUri);
+    const ids = this._torrentIds(parsed);
+    if (ids[0]) {
+      this.trackDownload(ids[0], parsed.name || 'Magnet download', null, options.username, addOptions.category || null);
     }
+    return ids;
   }
 
   /**
@@ -561,11 +562,12 @@ class QbittorrentManager extends BaseClientManager {
     const addOptions = this._buildAddOptions(options);
     await this.client.addTorrent(torrentData, addOptions);
 
-    // Track in history
-    const { hash, name, size } = parseTorrentBuffer(torrentData);
-    if (hash) {
-      this.trackDownload(hash, name || 'Torrent download', size, options.username, addOptions.category || null);
+    const parsed = parseTorrentBuffer(torrentData);
+    const ids = this._torrentIds(parsed);
+    if (ids[0]) {
+      this.trackDownload(ids[0], parsed.name || 'Torrent download', parsed.size, options.username, addOptions.category || null);
     }
+    return ids;
   }
 
   /**

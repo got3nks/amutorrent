@@ -279,21 +279,26 @@ class DelugeManager extends BaseClientManager {
    * @returns {Array}
    */
   _parsePeers(rawPeers) {
-    return (rawPeers || []).map(p => ({
-      address: p.ip || '',
-      port: p.port || 0,
-      client: p.client || 'Unknown',
-      flags: '',
-      completedPercent: Math.round((p.progress || 0) * 100),
-      downloadRate: p.down_speed || 0,
-      uploadRate: p.up_speed || 0,
-      downloadTotal: 0,
-      uploadTotal: 0,
-      isEncrypted: !!(p.is_encrypted),
-      isIncoming: !!(p.is_incoming || p.direction === 'Incoming'),
-      country: p.country || '',
-      countryCode: ''
-    }));
+    // Deluge sends "ip:port" in one field, without brackets for IPv6
+    return (rawPeers || []).map(p => {
+      const ip = p.ip || '';
+      const i = ip.lastIndexOf(':');
+      return {
+        address: i > 0 ? ip.slice(0, i) : ip,
+        port: i > 0 ? parseInt(ip.slice(i + 1), 10) || 0 : 0,
+        client: p.client || 'Unknown',
+        flags: '',
+        completedPercent: Math.round((p.progress || 0) * 100),
+        downloadRate: p.down_speed || 0,
+        uploadRate: p.up_speed || 0,
+        downloadTotal: 0,
+        uploadTotal: 0,
+        isEncrypted: !!(p.is_encrypted),
+        isIncoming: !!(p.is_incoming || p.direction === 'Incoming'),
+        country: p.country || '',
+        countryCode: ''
+      };
+    });
   }
 
   /**
@@ -546,11 +551,12 @@ class DelugeManager extends BaseClientManager {
       }
     }
 
-    // Track in history
     const parsed = parseMagnetUri(magnetUri);
-    if (parsed.hash) {
-      this.trackDownload(parsed.hash, parsed.name || 'Magnet download', null, options.username, label || null);
+    const ids = this._torrentIds(parsed, hash);
+    if (ids[0]) {
+      this.trackDownload(ids[0], parsed.name || 'Magnet download', null, options.username, label || null);
     }
+    return ids;
   }
 
   /**
@@ -575,11 +581,13 @@ class DelugeManager extends BaseClientManager {
       }
     }
 
-    // Track in history
+    // On libtorrent 2, Deluge lists a hybrid .torrent by its truncated v2 hash
     const parsed = parseTorrentBuffer(torrentData);
-    if (parsed.hash) {
-      this.trackDownload(parsed.hash, parsed.name || 'Torrent download', parsed.size, options.username, label || null);
+    const ids = this._torrentIds(parsed, hash);
+    if (ids[0]) {
+      this.trackDownload(ids[0], parsed.name || 'Torrent download', parsed.size, options.username, label || null);
     }
+    return ids;
   }
 
   // ============================================================================

@@ -809,12 +809,14 @@ class WebSocketHandlers extends BaseModule {
           }
           const link = hashV2 && !supportsV2 ? stripV2Topics(magnetUri) : magnetUri;
           context.log(`Adding magnet link to ${clientName}: ${link.substring(0, 60)}... (category: ${label || 'none'}${directory ? `, path: ${directory}` : ''})`);
-          await manager.addMagnet(link, addOptions);
+          const ids = await manager.addMagnet(link, addOptions);
           results.push({ link: magnetUri, success: true });
           if (context.clientInfo.userId && this.userManager) {
-            // A v2-capable client keys a v2 or hybrid torrent by its truncated v2
-            // hash once the metadata arrives, so own that id too
-            const hashes = [manager.hashFromLink?.(link), supportsV2 ? hashV2 : null].filter(Boolean);
+            // Every id the client may list it under: a v2-capable client keys a
+            // v2 or hybrid torrent by its truncated v2 hash
+            const hashes = Array.isArray(ids) && ids.length
+              ? ids
+              : [manager.hashFromLink?.(link), supportsV2 ? hashV2 : null].filter(Boolean);
             for (const hash of hashes) {
               this.userManager.recordOwnership(itemKey(manager.instanceId, hash), context.clientInfo.userId);
             }
@@ -875,16 +877,16 @@ class WebSocketHandlers extends BaseModule {
 
       context.log(`Adding torrent file to ${clientName}: ${fileName} (category: ${label || 'none'}${directory ? `, path: ${directory}` : ''})`);
 
-      await manager.addTorrentRaw(buffer, {
+      const ids = await manager.addTorrentRaw(buffer, {
         categoryName: label || '', savePath: directory, priority: category?.priority,
         start: true, filename: fileName, username
       });
 
-      // Record ownership — extract hash from torrent buffer
+      // Record ownership under every id the client may list it under
       if (context.clientInfo.userId && this.userManager) {
         try {
-          const { hash } = parseTorrentBuffer(buffer);
-          if (hash) {
+          const hashes = Array.isArray(ids) && ids.length ? ids : [parseTorrentBuffer(buffer).hash].filter(Boolean);
+          for (const hash of hashes) {
             this.userManager.recordOwnership(itemKey(manager.instanceId, hash), context.clientInfo.userId);
           }
         } catch (e) { /* best-effort */ }

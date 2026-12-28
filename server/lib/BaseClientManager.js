@@ -188,6 +188,19 @@ class BaseClientManager extends BaseModule {
   }
 
   /**
+   * The ids a just-added torrent may be listed under, best first: the id the
+   * client returned, else its truncated v2 hash on a client that lists v2 and
+   * hybrid torrents by it (libtorrent 2), then the v1 hash.
+   * @param {{ hash?: string, hashV2?: string }} parsed - From parseMagnetUri or parseTorrentBuffer
+   * @param {string|null} [clientId]
+   * @returns {string[]} Lowercase ids
+   */
+  _torrentIds({ hash, hashV2 } = {}, clientId = null) {
+    const byV2 = hashV2 && this.getRuntimeCapabilities().bittorrentV2 ? hashV2 : null;
+    return [...new Set([clientId, byV2, hash].filter(Boolean).map(h => String(h).toLowerCase()))];
+  }
+
+  /**
    * Track a download in history
    * @param {string} hash - Info hash
    * @param {string} name - Download name

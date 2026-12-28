@@ -16,6 +16,8 @@ const { requireCapability } = require('../middleware/capabilities');
 // Client registry - replaces direct singleton manager imports
 const registry = require('../lib/ClientRegistry');
 const categoryManager = require('../lib/CategoryManager');
+const { parseMagnetUri, parseTorrentBuffer } = require('../lib/torrentUtils');
+const { itemKey } = require('../lib/itemKey');
 
 class ProwlarrAPI extends BaseModule {
   constructor() {
@@ -291,14 +293,13 @@ class ProwlarrAPI extends BaseModule {
 
       const addOptions = { categoryName: label || '', savePath: directory, start: true, username };
 
-      // Track magnet URI for ownership recording and hash for frontend
-      let effectiveMagnet = null;
-      let infoHash = null;
+      // Ids the client may list the torrent under, for ownership and the frontend
+      let ids = null;
+      let fallbackHash = null;
 
-      // Check if it's a magnet link
       if (downloadUrl.startsWith('magnet:')) {
-        effectiveMagnet = downloadUrl;
-        await clientManager.addMagnet(downloadUrl, addOptions);
+        ids = await clientManager.addMagnet(downloadUrl, addOptions);
+        fallbackHash = parseMagnetUri(downloadUrl).hash;
       } else {
         // It's a torrent file URL - download and add using raw buffer
         this.log(`📥 Downloading torrent file from ${downloadUrl.substring(0, 50)}...`);
@@ -307,37 +308,21 @@ class ProwlarrAPI extends BaseModule {
         // Check if Prowlarr redirected to a magnet link
         if (result && typeof result === 'object' && result.magnet) {
           this.log(`🧲 Prowlarr redirected to magnet link`);
-          effectiveMagnet = result.magnet;
-          await clientManager.addMagnet(result.magnet, addOptions);
+          ids = await clientManager.addMagnet(result.magnet, addOptions);
+          fallbackHash = parseMagnetUri(result.magnet).hash;
         } else {
           tempFile = result;
           const torrentBuffer = await fs.readFile(tempFile);
-          await clientManager.addTorrentRaw(torrentBuffer, addOptions);
-
-          // Extract hash from torrent buffer for ownership + frontend tracking
-          try {
-            const { parseTorrentBuffer } = require('../lib/torrentUtils');
-            const { hash } = parseTorrentBuffer(torrentBuffer);
-            if (hash) {
-              infoHash = hash;
-              if (req.session?.userId && this.userManager) {
-                const { itemKey } = require('../lib/itemKey');
-                this.userManager.recordOwnership(itemKey(clientManager.instanceId, hash), req.session.userId);
-              }
-            }
-          } catch (e) { /* best-effort */ }
+          ids = await clientManager.addTorrentRaw(torrentBuffer, addOptions);
+          fallbackHash = parseTorrentBuffer(torrentBuffer).hash;
         }
       }
 
-      // Extract hash from magnet URI for ownership + frontend tracking
-      if (effectiveMagnet) {
-        const hashMatch = effectiveMagnet.match(/xt=urn:btih:([a-fA-F0-9]{40})/i);
-        if (hashMatch) {
-          infoHash = hashMatch[1].toLowerCase();
-          if (req.session?.userId && this.userManager) {
-            const { itemKey } = require('../lib/itemKey');
-            this.userManager.recordOwnership(itemKey(clientManager.instanceId, infoHash), req.session.userId);
-          }
+      const hashes = Array.isArray(ids) && ids.length ? ids : [fallbackHash].filter(Boolean);
+      const infoHash = hashes[0] || null;
+      if (req.session?.userId && this.userManager) {
+        for (const hash of hashes) {
+          this.userManager.recordOwnership(itemKey(clientManager.instanceId, hash), req.session.userId);
         }
       }
 
