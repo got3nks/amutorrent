@@ -284,6 +284,12 @@ class AutoRefreshManager extends BaseModule {
             transform: (msg, user) => this._transformSnapshotForUser(msg, user)
           });
         }
+      } else {
+        // The cache moves on without the delta baseline. A browser that
+        // connects gets this cache, so the next broadcast must not be a diff
+        // against a state it never had: peer changes would patch peers it
+        // does not hold, and they would stay missing until a reload.
+        this._deltaEngine.reset();
       }
 
       // Always update cache (REST API + new WS client initial data)

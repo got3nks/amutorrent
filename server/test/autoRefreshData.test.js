@@ -4,7 +4,7 @@ const autoRefreshManager = require('../modules/autoRefreshManager');
 const dataFetchService = require('../lib/DataFetchService');
 const registry = require('../lib/ClientRegistry');
 const webSocketHandlers = require('../modules/webSocketHandlers');
-const { resetDemand } = require('../lib/refreshPolicy');
+const { resetDemand, markApiRead } = require('../lib/refreshPolicy');
 const config = require('../modules/config');
 
 // The item lists used to be fetched on every 3s cycle whenever a browser was
@@ -92,6 +92,55 @@ describe('item list refresh', () => {
     autoRefreshManager.wss = { clients: { size: 0 } };
     await autoRefreshManager._runCycle();
     assert.equal(fetches, 0);
+  });
+});
+
+describe('a browser that connects after nobody was reading', () => {
+  afterEach(() => {
+    registry.unregister('qbittorrent-test');
+    dataFetchService.getBatchData = originalFetch;
+  });
+
+  it('gets the peers back without a reload', async () => {
+    // Peers drop while nobody reads. The cache kept moving but the delta
+    // baseline did not, so the returning peers went out as changes to peers
+    // the browser's snapshot did not have, and the browser skipped them.
+    const peer = { id: '10.0.0.1:6881', role: 'peer', uploadRate: 5 };
+    let peers = [peer];
+    setup();
+    // Plenty of idle items, so the update is a diff, not a fallback snapshot
+    const idle = Array.from({ length: 9 }, (_, i) => ({ hash: `i${i}`, instanceId: 'qb', client: 'qbittorrent', peers: [] }));
+    dataFetchService.getBatchData = async () => ({ items: [{ hash: 'aa', instanceId: 'qb', client: 'qbittorrent', peers }, ...idle], categories: [] });
+    const sent = [];
+    autoRefreshManager.broadcast = (msg) => sent.push(msg);
+
+    await autoRefreshManager._runCycle();                       // browser open: baseline has the peer
+
+    autoRefreshManager.wss = { clients: { size: 0 } };          // tab in the background
+    markApiRead();                                              // something still reads
+    peers = [];
+    autoRefreshManager.markDataStale();
+    await autoRefreshManager._runCycle();
+
+    autoRefreshManager.wss = { clients: { size: 1 } };          // tab back: gets the cache
+    let view = autoRefreshManager.getCachedBatchUpdate().data.items[0];
+    assert.deepEqual(view.peers, []);
+    peers = [{ ...peer, uploadRate: 7 }];
+    sent.length = 0;
+    autoRefreshManager.markDataStale();
+    await autoRefreshManager._runCycle();
+
+    // Apply it as the browser does (LiveDataContext): changes patch only peers it has
+    const { items, delta } = sent.at(-1).data;
+    if (items) view = items.find(i => i.hash === 'aa');
+    else {
+      const d = delta.changed.find(c => c.hash === 'aa')?.peers || {};
+      const map = new Map(view.peers.map(p => [p.id, p]));
+      for (const p of d.added || []) map.set(p.id, p);
+      for (const c of d.changed || []) if (map.has(c.id)) map.set(c.id, { ...map.get(c.id), ...c });
+      view = { ...view, peers: [...map.values()] };
+    }
+    assert.deepEqual(view.peers.map(p => p.id), [peer.id]);
   });
 });
 
