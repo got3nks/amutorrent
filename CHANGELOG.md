@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.11.1] - Upload Lists That Agree, Correct aMule Source States
+
+### 🐛 Fixed
+
+- **Most aMule source states showed the wrong label.** In a download's source list, every state from "Connecting via Kad" to "Connection Error" showed the label of the next state in aMule's list. For example, sources with no needed parts showed "Too Many Conns", LowID to LowID sources showed "Banned", and banned sources showed "Error". Each state now has the same meaning as in aMule, and "Remote Queue Full" is added (#117).
+- **Torrents that were uploading could be missing from the home dashboard.** The Active Uploads widget decided from a peer list that is refreshed less often than the torrent list, so it often missed torrents that had just started uploading. It now uses each torrent's own upload speed. When the same file was uploading on two clients, only one of them was listed; both are listed now.
+- **The Uploads page and the dashboard showed different files and speeds.** For torrents, the Uploads page used peer data that could be 15 to 30 seconds old on a large library. The peers of torrents that are uploading or downloading are now refreshed on every update, so both pages show the same transfers. This applies to qBittorrent, rTorrent, Deluge and Transmission.
+- **Some aMule shared files showed no upload speed while uploading.** aMule's name for a file it is uploading can differ from the shared file's name, and the upload speed was matched by name. It is now matched by aMule's file ID, the same way as the upload list. This also corrects the UL Speed column in Shared Files.
+
+### 📦 Dependencies
+
+- **amule-ec-node updated** with the same fix for aMule's source state values (got3nks/amule-ec-node#11).
+
+---
+
 ## [3.11.0] - Magnets That Find Their Client, Steadier Sonarr and Radarr
 
 ### ✨ Added
