@@ -7,6 +7,7 @@
 import React from 'https://esm.sh/react@18.2.0';
 import { formatSpeed } from '../../utils/formatters.js';
 import { getCategoryColorStyle } from '../../utils/colors.js';
+import { activeUploads } from '../../utils/activeUploads.js';
 import { useStaticData } from '../../contexts/StaticDataContext.js';
 import { useClientFilter } from '../../contexts/ClientFilterContext.js';
 import ClientIcon from '../common/ClientIcon.js';
@@ -25,24 +26,10 @@ const ActiveUploadsWidget = ({ items = [], maxItems = 10, compact = false, loadi
   const { dataCategories: categories } = useStaticData();
   const { filterByEnabledClients } = useClientFilter();
 
-  // Filter by client type, then group by file name from unified items' nested peers
-  const groupedUploads = useMemo(() => {
-    const groups = {};
-    filterByEnabledClients(items || []).forEach(item => {
-      const active = (item.peers || []).filter(p => p.uploadRate > 0);
-      if (active.length === 0) return;
-      groups[item.name] = {
-        fileName: item.name,
-        totalSpeed: active.reduce((sum, p) => sum + p.uploadRate, 0),
-        clientCount: active.length,
-        clientType: item.client,
-        category: item.category
-      };
-    });
-    return Object.values(groups)
-      .sort((a, b) => b.totalSpeed - a.totalSpeed)
-      .slice(0, maxItems);
-  }, [items, maxItems, filterByEnabledClients]);
+  const groupedUploads = useMemo(
+    () => activeUploads(filterByEnabledClients(items || []), maxItems),
+    [items, maxItems, filterByEnabledClients]
+  );
 
   // Determine if empty (for compact mode height adjustment)
   const isEmpty = !loading && groupedUploads.length === 0;
@@ -75,7 +62,7 @@ const ActiveUploadsWidget = ({ items = [], maxItems = 10, compact = false, loadi
             const categoryStyle = getCategoryColorStyle(category, isDefault);
 
             return h('div', {
-              key: group.fileName || idx,
+              key: group.key,
               className: 'p-2 rounded bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600 flex items-center gap-2',
               style: categoryStyle || {}
             },
