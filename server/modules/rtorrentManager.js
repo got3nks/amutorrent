@@ -144,7 +144,7 @@ class RtorrentManager extends BaseClientManager {
     try {
       const downloads = await this.client.getAllDownloads();
 
-      // Merge tracker and peer data from cache
+      await this._refreshLivePeers(downloads);
       this._mergeTrackerData(downloads);
 
       this.lastDownloads = downloads;
@@ -199,6 +199,24 @@ class RtorrentManager extends BaseClientManager {
     }
 
     return { trackersByHash, peersByHash };
+  }
+
+  _isTransferring(d) {
+    return (d.downloadSpeed || 0) > 0 || (d.uploadSpeed || 0) > 0;
+  }
+
+  /**
+   * Fetch peers only, in one multicall, for _refreshLivePeers().
+   * @param {Array} items - Download objects with .hash
+   * @returns {Promise<Map>} hash -> peers array
+   */
+  async _fetchPeers(items) {
+    const raw = await this.client.getAllPeersDetailed(items.map(d => d.hash));
+    const peersByHash = new Map();
+    for (const item of items) {
+      if (raw.has(item.hash)) peersByHash.set(item.hash.toLowerCase(), raw.get(item.hash));
+    }
+    return peersByHash;
   }
 
   /**

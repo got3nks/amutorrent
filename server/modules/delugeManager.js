@@ -164,7 +164,7 @@ class DelugeManager extends BaseClientManager {
         ...data
       }));
 
-      // Merge tracker and peer data from cache
+      await this._refreshLivePeers(torrentArray);
       this._mergeTrackerData(torrentArray);
 
       this.lastTorrents = torrentArray;
@@ -250,31 +250,50 @@ class DelugeManager extends BaseClientManager {
             .filter(url => typeof url === 'string' && url.length > 0);
           trackersByHash.set(hash, { trackersDetailed: trackers, trackers: trackerUrls });
 
-          // Peers — Deluge returns peers as array of objects
-          const rawPeers = status.peers || [];
-          const peersArray = rawPeers.map(p => ({
-            address: p.ip || '',
-            port: p.port || 0,
-            client: p.client || 'Unknown',
-            flags: '',
-            completedPercent: Math.round((p.progress || 0) * 100),
-            downloadRate: p.down_speed || 0,
-            uploadRate: p.up_speed || 0,
-            downloadTotal: 0,
-            uploadTotal: 0,
-            isEncrypted: !!(p.is_encrypted),
-            isIncoming: !!(p.is_incoming || p.direction === 'Incoming'),
-            country: p.country || '',
-            countryCode: ''
-          }));
-
-          peersByHash.set(hash, peersArray);
+          peersByHash.set(hash, this._parsePeers(status.peers));
         } catch {
           // Individual torrent fetch failed, skip
         }
       }));
     }
     return { trackersByHash, peersByHash };
+  }
+
+  _isTransferring(t) {
+    return (t.download_payload_rate || 0) > 0 || (t.upload_payload_rate || 0) > 0;
+  }
+
+  /**
+   * Fetch peers only, in one call, for _refreshLivePeers().
+   * @param {Array} items - Torrent objects with .hash
+   * @returns {Promise<Map>} hash -> peers array
+   */
+  async _fetchPeers(items) {
+    const statuses = await this.client.getTorrentsStatus(items.map(t => t.hash.toLowerCase()), ['peers']);
+    return new Map(Object.entries(statuses).map(([hash, st]) => [hash.toLowerCase(), this._parsePeers(st.peers)]));
+  }
+
+  /**
+   * Normalize Deluge's peer objects.
+   * @param {Array} rawPeers
+   * @returns {Array}
+   */
+  _parsePeers(rawPeers) {
+    return (rawPeers || []).map(p => ({
+      address: p.ip || '',
+      port: p.port || 0,
+      client: p.client || 'Unknown',
+      flags: '',
+      completedPercent: Math.round((p.progress || 0) * 100),
+      downloadRate: p.down_speed || 0,
+      uploadRate: p.up_speed || 0,
+      downloadTotal: 0,
+      uploadTotal: 0,
+      isEncrypted: !!(p.is_encrypted),
+      isIncoming: !!(p.is_incoming || p.direction === 'Incoming'),
+      country: p.country || '',
+      countryCode: ''
+    }));
   }
 
   /**

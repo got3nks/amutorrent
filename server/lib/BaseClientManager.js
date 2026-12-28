@@ -38,6 +38,8 @@ class BaseClientManager extends BaseModule {
     // Tracker/peer cache (used by torrent managers, no-op for aMule)
     this._trackerCache = new Map();
     this._peerCache = new Map();
+    this._livePeerHashes = new Set();     // refreshed by the last poll, see _refreshLivePeers()
+    this._livePollSeq = 0;                // stamps peers a poll wrote, so a scan pass leaves them
     this._trackerRefreshRunning = false;
     this._trackerRefreshGeneration = 0;   // bumped by stop, so a pass in flight never reschedules
     this._trackerRefreshTimer = null;
@@ -338,6 +340,8 @@ class BaseClientManager extends BaseModule {
 
       const toScan = this._selectTrackerRefreshItems(items);
       const scanned = new Set();
+      const passStartSeq = this._livePollSeq;
+      const polledSincePassStart = (hash) => (this._peerCache.get(hash)?.pollSeq || 0) > passStartSeq;
 
       if (toScan.length > 0) {
         const { trackersByHash, peersByHash } = await this._fetchTrackersAndPeers(toScan);
@@ -354,7 +358,7 @@ class BaseClientManager extends BaseModule {
           }
 
           const peers = peersByHash.get(hash);
-          if (peers) {
+          if (peers && !polledSincePassStart(hash)) {
             this._peerCache.set(hash, { peers, lastUpdated: now });
           }
         }
@@ -370,7 +374,7 @@ class BaseClientManager extends BaseModule {
       // old peers and their upload rates. Tracker lists change slowly, so an
       // unscanned item keeps its last one.
       for (const hash of this._peerCache.keys()) {
-        if (!currentHashes.has(hash) || !scanned.has(hash)) {
+        if (!currentHashes.has(hash) || (!scanned.has(hash) && !polledSincePassStart(hash))) {
           this._peerCache.delete(hash);
         }
       }
@@ -450,6 +454,61 @@ class BaseClientManager extends BaseModule {
    */
   _isTrackerRefreshActive(_item) {
     return true;
+  }
+
+  /**
+   * Override in subclass: is this item uploading or downloading now? Its
+   * peers are then refreshed on every poll, not only by the tracker/peer scan.
+   * @param {Object} _item - Raw item from the client
+   * @returns {boolean}
+   */
+  _isTransferring(_item) {
+    return false;
+  }
+
+  /**
+   * Override in subclass with a peers-only fetch where the client has one.
+   * @param {Array} items
+   * @returns {Promise<Map>} hash -> peers array
+   */
+  async _fetchPeers(items) {
+    return (await this._fetchTrackersAndPeers(items)).peersByHash;
+  }
+
+  /**
+   * Refresh the peers of transferring items, so upload and download lists
+   * follow the item speeds instead of lagging a whole scan behind. Items that
+   * stopped since the last poll are fetched once more, so their old rates
+   * clear. Call before _mergeTrackerData().
+   * @param {Array} items - Raw items from this poll
+   */
+  async _refreshLivePeers(items) {
+    if (!this.client || !hasDemand(this.wss)) {
+      this._livePeerHashes = new Set();
+      return;
+    }
+    const transferring = new Set();
+    const toFetch = [];
+    for (const item of items) {
+      const hash = this._trackerItemHash(item);
+      if (!hash) continue;
+      const active = this._isTransferring(item);
+      if (active) transferring.add(hash);
+      if (active || this._livePeerHashes.has(hash)) toFetch.push(item);
+    }
+    this._livePeerHashes = transferring;
+    if (toFetch.length === 0) return;
+
+    try {
+      const peersByHash = await this._fetchPeers(toFetch);
+      const now = Date.now();
+      const pollSeq = ++this._livePollSeq;
+      for (const [hash, peers] of peersByHash) {
+        this._peerCache.set(hash, { peers, lastUpdated: now, pollSeq });
+      }
+    } catch (err) {
+      this.warn(`⚠️  Live peer refresh failed: ${err.message}`);
+    }
   }
 
   _trackerItemHash(item) {

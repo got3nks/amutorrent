@@ -269,6 +269,17 @@ class DelugeClient {
   }
 
   /**
+   * Get status fields for several torrents in one call.
+   * @param {Array<string>} hashes - Torrent hashes (lowercase)
+   * @param {Array} keys - Fields to request
+   * @returns {Promise<Object>} { hash: fields }
+   */
+  async getTorrentsStatus(hashes, keys) {
+    await this.ensureLoggedIn();
+    return await this._call('core.get_torrents_status', [{ id: hashes }, keys]) || {};
+  }
+
+  /**
    * Get file tree for a torrent.
    * @param {string} hash - Torrent hash
    * @returns {Promise<Object>} File tree structure

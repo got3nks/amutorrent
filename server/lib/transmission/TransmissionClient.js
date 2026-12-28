@@ -205,6 +205,17 @@ class TransmissionClient {
   }
 
   /**
+   * Get only the given fields for several torrents in one call.
+   * @param {Array} ids - Torrent ids or hashes
+   * @param {Array<string>} fields
+   * @returns {Promise<Array>} Torrent objects
+   */
+  async getTorrentsFields(ids, fields) {
+    const result = await this._call('torrent-get', { ids, fields });
+    return result.torrents || [];
+  }
+
+  /**
    * Get full session configuration.
    * @returns {Promise<Object>} Session config
    */

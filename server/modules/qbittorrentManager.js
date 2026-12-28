@@ -150,7 +150,7 @@ class QbittorrentManager extends BaseClientManager {
     try {
       const torrents = await this.client.getTorrents();
 
-      // Merge tracker and peer data from cache
+      await this._refreshLivePeers(torrents);
       this._mergeTrackerData(torrents);
 
       this.lastTorrents = torrents;
@@ -215,43 +215,71 @@ class QbittorrentManager extends BaseClientManager {
 
           trackersByHash.set(hash, { trackersDetailed: trackers });
 
-          // Convert peers object to normalized array
-          // Keys are "ip:port" for IPv4 or "[ipv6]:port" for IPv6
-          const peersArray = Object.entries(peers).map(([ip, data]) => {
-            let address, port;
-            if (ip.startsWith('[')) {
-              const closeBracket = ip.lastIndexOf(']');
-              address = ip.substring(1, closeBracket);
-              port = parseInt(ip.substring(closeBracket + 2)) || 0;
-            } else {
-              const lastColon = ip.lastIndexOf(':');
-              address = lastColon > 0 ? ip.substring(0, lastColon) : ip;
-              port = lastColon > 0 ? parseInt(ip.substring(lastColon + 1)) || 0 : 0;
-            }
-            return {
-              address,
-              port,
-              client: data.client || 'Unknown',
-              flags: data.flags || '',
-              completedPercent: Math.round((data.progress || 0) * 100),
-              downloadRate: data.dl_speed || 0,
-              uploadRate: data.up_speed || 0,
-              downloadTotal: data.downloaded || 0,
-              uploadTotal: data.uploaded || 0,
-              isEncrypted: !!(data.flags && data.flags.includes('E')),
-              isIncoming: !!(data.flags && data.flags.includes('I')),
-              country: data.country || '',
-              countryCode: data.country_code || '',
-            };
-          });
-
-          peersByHash.set(hash, peersArray);
+          peersByHash.set(hash, this._parsePeers(peers));
         } catch {
           // Individual torrent fetch failed, skip
         }
       }));
     }
     return { trackersByHash, peersByHash };
+  }
+
+  /**
+   * Fetch peers only, for _refreshLivePeers().
+   * @param {Array} items - Torrent objects with .hash
+   * @returns {Promise<Map>} hash -> peers array
+   */
+  async _fetchPeers(items) {
+    const peersByHash = new Map();
+    const BATCH_SIZE = 10;
+    for (let i = 0; i < items.length; i += BATCH_SIZE) {
+      await Promise.all(items.slice(i, i + BATCH_SIZE).map(async (torrent) => {
+        const hash = torrent.hash.toLowerCase();
+        const peers = await this.client.getTorrentPeers(hash).catch(() => null);
+        if (peers) peersByHash.set(hash, this._parsePeers(peers));
+      }));
+    }
+    return peersByHash;
+  }
+
+  _isTransferring(t) {
+    return (t.dlspeed || 0) > 0 || (t.upspeed || 0) > 0;
+  }
+
+  /**
+   * Convert qBittorrent's peers object to a normalized array.
+   * Keys are "ip:port" for IPv4 or "[ipv6]:port" for IPv6.
+   * @param {Object} peers
+   * @returns {Array}
+   */
+  _parsePeers(peers) {
+    return Object.entries(peers).map(([ip, data]) => {
+      let address, port;
+      if (ip.startsWith('[')) {
+        const closeBracket = ip.lastIndexOf(']');
+        address = ip.substring(1, closeBracket);
+        port = parseInt(ip.substring(closeBracket + 2)) || 0;
+      } else {
+        const lastColon = ip.lastIndexOf(':');
+        address = lastColon > 0 ? ip.substring(0, lastColon) : ip;
+        port = lastColon > 0 ? parseInt(ip.substring(lastColon + 1)) || 0 : 0;
+      }
+      return {
+        address,
+        port,
+        client: data.client || 'Unknown',
+        flags: data.flags || '',
+        completedPercent: Math.round((data.progress || 0) * 100),
+        downloadRate: data.dl_speed || 0,
+        uploadRate: data.up_speed || 0,
+        downloadTotal: data.downloaded || 0,
+        uploadTotal: data.uploaded || 0,
+        isEncrypted: !!(data.flags && data.flags.includes('E')),
+        isIncoming: !!(data.flags && data.flags.includes('I')),
+        country: data.country || '',
+        countryCode: data.country_code || '',
+      };
+    });
   }
 
   /**

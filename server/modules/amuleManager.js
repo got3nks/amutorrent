@@ -504,9 +504,13 @@ class AmuleManager extends BaseClientManager {
       c.uploadState !== undefined && c.uploadState !== 8 && c.ip
     );
 
-    // ── Aggregate upload speed by file name (for shared file assembly) ───
+    // ── Upload speed by file name, only for clients whose file ECID is not
+    // a shared file. The rest is summed by ECID below, with the peers:
+    // aMule's upload file name can differ from the shared file's name.
+    const sharedEcids = new Set(rawSharedFiles.map(f => f.ecid).filter(e => e != null));
     const speedByFile = new Map();
     for (const client of uploadingClients) {
+      if (sharedEcids.has(client.uploadFileEcid)) continue;
       const fileName = client.transferFileName || '';
       if (!fileName) continue;
       const speed = client.upSpeed || 0;
@@ -576,6 +580,7 @@ class AmuleManager extends BaseClientManager {
       normalized.completedPercent = computePeerPercent(peerPartsHeld(client, sf.size), sf.size);
       if (!sf.peers) sf.peers = [];
       sf.peers.push(normalized);
+      sf.uploadSpeed += client.upSpeed || 0;
     }
 
     // ── Embed download sources into their download objects ────────────────

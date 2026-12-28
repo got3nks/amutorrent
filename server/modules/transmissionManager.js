@@ -185,7 +185,7 @@ class TransmissionManager extends BaseClientManager {
       const result = await this.client.getTorrents();
       const torrents = result.torrents || [];
 
-      // Merge tracker and peer data from cache
+      await this._refreshLivePeers(torrents);
       this._mergeTrackerData(torrents);
 
       this.lastTorrents = torrents;
@@ -268,31 +268,51 @@ class TransmissionManager extends BaseClientManager {
             .filter(url => typeof url === 'string' && url.length > 0);
           trackersByHash.set(hash, { trackersDetailed: trackerStats, trackers: trackerUrls });
 
-          // Peers
-          const rawPeers = detail.peers || [];
-          const peersArray = rawPeers.map(p => ({
-            address: p.address || '',
-            port: p.port || 0,
-            client: p.clientName || 'Unknown',
-            flags: p.flagStr || '',
-            completedPercent: Math.round((p.progress || 0) * 100),
-            downloadRate: p.rateToClient || 0,
-            uploadRate: p.rateToPeer || 0,
-            downloadTotal: 0,
-            uploadTotal: 0,
-            isEncrypted: !!(p.isEncrypted),
-            isIncoming: !!(p.isIncoming),
-            country: '',
-            countryCode: ''
-          }));
-
-          peersByHash.set(hash, peersArray);
+          peersByHash.set(hash, this._parsePeers(detail.peers));
         } catch {
           // Individual torrent fetch failed, skip
         }
       }));
     }
     return { trackersByHash, peersByHash };
+  }
+
+  _isTransferring(t) {
+    return (t.rateDownload || 0) > 0 || (t.rateUpload || 0) > 0;
+  }
+
+  /**
+   * Fetch peers only, in one call, for _refreshLivePeers().
+   * @param {Array} items - Torrent objects with .hashString
+   * @returns {Promise<Map>} hash -> peers array
+   */
+  async _fetchPeers(items) {
+    const torrents = await this.client.getTorrentsFields(
+      items.map(t => t.hashString || t.hash), ['hashString', 'peers']);
+    return new Map(torrents.map(t => [t.hashString.toLowerCase(), this._parsePeers(t.peers)]));
+  }
+
+  /**
+   * Normalize Transmission's peer objects.
+   * @param {Array} rawPeers
+   * @returns {Array}
+   */
+  _parsePeers(rawPeers) {
+    return (rawPeers || []).map(p => ({
+      address: p.address || '',
+      port: p.port || 0,
+      client: p.clientName || 'Unknown',
+      flags: p.flagStr || '',
+      completedPercent: Math.round((p.progress || 0) * 100),
+      downloadRate: p.rateToClient || 0,
+      uploadRate: p.rateToPeer || 0,
+      downloadTotal: 0,
+      uploadTotal: 0,
+      isEncrypted: !!(p.isEncrypted),
+      isIncoming: !!(p.isIncoming),
+      country: '',
+      countryCode: ''
+    }));
   }
 
   /**
