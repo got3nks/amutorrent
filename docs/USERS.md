@@ -181,7 +181,7 @@ aMuTorrent validates that requests come from trusted IP ranges before accepting 
 | `fc00::/7` | IPv6 unique local |
 | `fe80::/10` | IPv6 link-local |
 
-To restrict further, set custom CIDR ranges via `TRUSTED_PROXY_IPS` or the Settings UI.
+To restrict further, set `TRUSTED_PROXY_IPS` to a comma-separated list of IPs or CIDR ranges, for example `TRUSTED_PROXY_IPS=172.30.0.10`. In `config.json` the same list is the `server.auth.trustedProxy.trustedProxyIPs` array. The list replaces the defaults, and entries that are not a valid IP or CIDR are ignored. The Settings page has no field for it.
 
 ### Auto-Provisioned User Capabilities
 
