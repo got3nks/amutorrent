@@ -78,7 +78,7 @@ function convertMagnetToEd2k(magnetLink) {
   } else if (btih) {
     magnetHash = (btih[1].length === 32 ? base32ToHex(btih[1]) : btih[1]).toLowerCase();
     if (!magnetHash.endsWith('00000000')) {
-      throw new Error('Invalid magnet link: BitTorrent hash does not have ED2K padding');
+      throw new Error('Not an ED2K magnet: a regular BitTorrent hash (no ED2K padding), which aMule cannot download');
     }
     hash = magnetHash.substring(0, 32);
   } else {

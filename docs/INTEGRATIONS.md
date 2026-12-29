@@ -166,6 +166,15 @@ If you have web UI authentication enabled, aMuTorrent's qBittorrent-compatible A
 
 All three require an **admin** account; non-admin users can't operate the qBit-compatible API. If authentication is disabled server-side, all fields can be left blank.
 
+### Next to a real torrent client
+
+This download client only adds aMule (ED2K) downloads. If Sonarr/Radarr also have a real torrent client (qBittorrent, Transmission, …), both count as torrent clients, and by default grabs rotate between clients of equal priority. Regular torrents then fail in aMuTorrent, and aMuTorrent results end up in the real client, where they never download.
+
+Send each indexer's grabs to the right client:
+
+1. **Settings** → **Indexers** → your aMuTorrent indexer → **Show Advanced** → set **Download Client** to the aMuTorrent download client.
+2. **Settings** → **Download Clients** → the aMuTorrent download client → **Show Advanced** → set **Client Priority** to `50` (lowest). Grabs from indexers with no download client set, such as those synced from Prowlarr, then go to your real torrent client.
+
 ---
 
 ## Step 4: Docker Path Configuration
@@ -315,3 +324,7 @@ ED2K servers have flood protection that can temporarily ban clients making too m
 2. Check Sonarr/Radarr URL is accessible from Web Controller
 3. Verify search interval is set (not 0)
 4. Check server logs for errors
+
+### "Not an ED2K magnet" in the aMuTorrent log
+
+Sonarr/Radarr sent a regular torrent to aMuTorrent's download client. Pin each indexer to its download client: see [Next to a real torrent client](#next-to-a-real-torrent-client).

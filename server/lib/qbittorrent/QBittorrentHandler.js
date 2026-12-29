@@ -726,7 +726,8 @@ class QBittorrentHandler {
       }
 
       const allSuccess = results.every(r => r.success);
-      res.send(allSuccess ? 'Ok.' : 'Fail.');
+      // Sonarr/Radarr treat only an exact "Fails." as a failed add (#119)
+      res.send(allSuccess ? 'Ok.' : 'Fails.');
     } catch (error) {
       logger.error('[qBittorrent] Add torrent error:', error);
       return response.serverError(res, 'Failed to add torrent');
