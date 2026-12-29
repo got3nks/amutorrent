@@ -192,6 +192,10 @@ Open `http://localhost:4000` and complete the setup wizard.
 - Check username/password if RPC authentication is enabled
 - See [Transmission Integration](./docs/TRANSMISSION.md) for setup details
 
+**Stuck on "Reconnecting to server..." behind a reverse proxy?**
+- The proxy must pass the WebSocket `Upgrade` and `Connection` headers - see [Reverse Proxy](./docs/INSTALLATION.md#reverse-proxy)
+- Slow only in Firefox? Firefox delays WebSocket connects to a server IP after another WebSocket to that IP fails. Check other apps behind the same proxy for a failing WebSocket
+
 **Docker: Can't reach services on host?**
 - Ensure `extra_hosts` is set in docker-compose.yml
 - Use `host.docker.internal` as the hostname

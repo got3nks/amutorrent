@@ -90,6 +90,49 @@ On first launch, aMuTorrent will display a setup wizard to configure:
 - **Download clients** - Enable at least one: aMule, rTorrent, qBittorrent, Deluge, Transmission, or any combination
 - **Web authentication** (optional) - Protect the web interface with a password, optionally with multi-user accounts
 
+## Reverse Proxy
+
+The web UI gets its live data over a WebSocket at `/ws`, so the proxy must pass the `Upgrade` and `Connection` headers. Without them the UI stays on "Reconnecting to server...". Serve aMuTorrent at the root of its own hostname: sub-paths such as `/amutorrent` are not supported.
+
+Example for nginx:
+
+```nginx
+# In the http {} block, once for all sites
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name amutorrent.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/amutorrent.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/amutorrent.example.com/privkey.pem;
+
+    # .torrent uploads through the qBittorrent-compatible API
+    client_max_body_size 10m;
+
+    location / {
+        proxy_pass http://amutorrent:4000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # WebSocket
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+}
+```
+
+For single sign-on through Authelia or Authentik, see [Trusted Proxy SSO](./USERS.md#trusted-proxy-sso).
+
 ## Next Steps
 
 After completing the setup wizard, explore additional features:

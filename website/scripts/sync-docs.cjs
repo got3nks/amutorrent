@@ -60,8 +60,8 @@ const DESC_MAP = {
 // Transform internal doc links from ./FILENAME.md to /amutorrent/docs/filename
 function transformLinks(content) {
   // Transform relative links like ./CONFIGURATION.md or (./AMULE.md) to /amutorrent/docs/configuration
-  content = content.replace(/\]\(\.\/([A-Z_]+)\.md\)/g, (match, name) => {
-    return `](/amutorrent/docs/${name.toLowerCase()})`;
+  content = content.replace(/\]\(\.\/([A-Z_]+)\.md(#[\w-]+)?\)/g, (match, name, anchor = '') => {
+    return `](/amutorrent/docs/${name.toLowerCase()}${anchor})`;
   });
 
   // Transform links to ../scripts/README.md to internal scripting doc

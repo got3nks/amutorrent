@@ -48,7 +48,7 @@ When authentication is active:
 - Navigation and actions are filtered based on capabilities
 - Each admin user gets a personal API key for Sonarr/Radarr integration
 
-### Trusted Proxy SSO
+### Single Sign-On
 
 Users are authenticated by a reverse proxy (e.g., Authelia, Authentik) that sets a username header. aMuTorrent trusts this header from allowed IP ranges and automatically creates or logs in the corresponding user.
 
@@ -196,15 +196,22 @@ access_control:
   rules:
     - domain: amutorrent.example.com
       policy: one_factor
+```
 
-# nginx reverse proxy
+```nginx
+# nginx reverse proxy (the /authelia location comes from Authelia's nginx guide)
 location / {
     proxy_pass http://amutorrent:4000;
-    proxy_set_header X-Remote-User $upstream_http_remote_user;
 
     # Authelia auth_request
     auth_request /authelia;
-    auth_request_set $upstream_http_remote_user $upstream_http_remote_user;
+    auth_request_set $user $upstream_http_remote_user;
+    proxy_set_header X-Remote-User $user;
+
+    # WebSocket ($connection_upgrade: see Installation → Reverse Proxy)
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
 }
 ```
 
@@ -223,6 +230,11 @@ location / {
     auth_request /outpost.goauthentik.io/auth/nginx;
     auth_request_set $authentik_username $upstream_http_x_authentik_username;
     proxy_set_header X-Remote-User $authentik_username;
+
+    # WebSocket ($connection_upgrade: see Installation → Reverse Proxy)
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
 }
 
 location /outpost.goauthentik.io {
