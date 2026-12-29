@@ -502,98 +502,108 @@ export const WebSocketProvider = ({ children }) => {
   }, [handleMessage]);
 
   // Connect to WebSocket
-  const connect = useCallback(() => {
+  const connect = useCallback(function open() {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let ws;
     try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws`;
-
-      wsRef.current = new WebSocket(wsUrl);
-
-      wsRef.current.onopen = () => {
-        console.log('WebSocket connected');
-        setWsConnected(true);
-        // Re-subscribe to active channels after reconnect
-        for (const channel of subscriptionCountsRef.current.keys()) {
-          wsRef.current.send(JSON.stringify({ action: 'subscribe', channel }));
-        }
-      };
-
-      wsRef.current.onclose = (event) => {
-        console.log('WebSocket disconnected, code:', event.code);
-        setWsConnected(false);
-
-        // 4000 = intentional disconnect (tab hidden) — don't reconnect
-        if (event.code === 4000) return;
-
-        // 4001 = session invalidated by server (capability change, password change, user disabled/deleted)
-        if (event.code === 4001) {
-          console.log('Session invalidated, refreshing auth status...');
-          checkAuthStatus();
-          return;
-        }
-
-        // Attempt to reconnect after 2 seconds
-        reconnectTimeoutRef.current = setTimeout(() => {
-          console.log('Attempting to reconnect...');
-          connect();
-        }, 2000);
-      };
-
-      wsRef.current.onerror = (error) => {
-        console.error('WebSocket error:', error);
-        wsRef.current?.close();
-      };
-
-      wsRef.current.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          // Use ref to always call latest handler (avoids stale closure)
-          handleMessageRef.current?.(data);
-        } catch (error) {
-          console.error('Error parsing WebSocket message:', error);
-        }
-      };
+      ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
     } catch (error) {
       console.error('Error creating WebSocket:', error);
+      return;
+    }
+    wsRef.current = ws;
+
+    // Events from a socket that a newer one replaced must not touch state.
+    ws.onopen = () => {
+      if (wsRef.current !== ws) return;
+      console.log('WebSocket connected');
+      setWsConnected(true);
+      for (const channel of subscriptionCountsRef.current.keys()) {
+        ws.send(JSON.stringify({ action: 'subscribe', channel }));
+      }
+    };
+
+    ws.onclose = (event) => {
+      if (wsRef.current !== ws) return;
+      wsRef.current = null;
+      console.log('WebSocket disconnected, code:', event.code);
+      setWsConnected(false);
+
+      // 4001 = session invalidated by server (capability change, password change, user disabled/deleted)
+      if (event.code === 4001) {
+        console.log('Session invalidated, refreshing auth status...');
+        checkAuthStatus();
+        return;
+      }
+
+      reconnectTimeoutRef.current = setTimeout(reconnectWhenReachable, 2000);
+    };
+
+    ws.onerror = (error) => {
+      console.error('WebSocket error:', error);
+      ws.close();
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        // Use ref to always call latest handler (avoids stale closure)
+        handleMessageRef.current?.(data);
+      } catch (error) {
+        console.error('Error parsing WebSocket message:', error);
+      }
+    };
+
+    // Firefox delays a new WebSocket to a host after failed connects, up to
+    // 60s. Probe over HTTP so no connect fails while the server is down.
+    async function reconnectWhenReachable() {
+      reconnectTimeoutRef.current = null;
+      let reachable = false;
+      try {
+        const res = await fetch('/health', { cache: 'no-store', redirect: 'manual' });
+        reachable = res.status < 500; // a proxy answers 502-504 while we are down
+      } catch {
+        // network error: server down
+      }
+      if (document.hidden || wsRef.current) return;
+      if (reachable) {
+        console.log('Attempting to reconnect...');
+        open();
+      } else {
+        reconnectTimeoutRef.current = setTimeout(reconnectWhenReachable, 2000);
+      }
     }
   }, []); // No dependencies - connect only runs once
 
   // Initialize WebSocket connection on mount
   // Disconnect when tab becomes hidden to prevent stale connections after sleep/wake
   useEffect(() => {
+    const disconnect = () => {
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
+      }
+      const ws = wsRef.current;
+      wsRef.current = null;
+      ws?.close(4000, 'tab-hidden');
+      setWsConnected(false);
+    };
+
     connect();
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        // Tab hidden — close WS cleanly to avoid stale connection buildup
-        if (reconnectTimeoutRef.current) {
-          clearTimeout(reconnectTimeoutRef.current);
-          reconnectTimeoutRef.current = null;
-        }
-        if (wsRef.current) {
-          // Use code 4000 to signal intentional disconnect (skip reconnect in onclose)
-          wsRef.current.close(4000, 'tab-hidden');
-          wsRef.current = null;
-        }
-      } else {
-        // Tab visible again — reconnect if not already connected
-        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-          connect();
-        }
+        disconnect();
+      } else if (!wsRef.current) {
+        connect();
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    // Cleanup on unmount
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
-      }
-      if (wsRef.current) {
-        wsRef.current.close();
-      }
+      disconnect();
     };
   }, [connect]); // connect is stable (no deps)
 
