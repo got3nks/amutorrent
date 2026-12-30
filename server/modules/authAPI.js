@@ -113,6 +113,7 @@ class AuthAPI extends BaseModule {
         req.session.username = user.username;
         req.session.isAdmin = user.is_admin;
         req.session.capabilities = this.userManager.resolveCapabilities(user);
+        req.session.sso = false;
 
         this.userManager.updateLastLogin(user.id);
 

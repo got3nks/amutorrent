@@ -250,15 +250,16 @@ app.use((req, res, next) => {
   }
 });
 
+// --- Trusted proxy SSO middleware ---
+// Authenticates users via reverse proxy headers (e.g., Authelia, Authentik)
+// Runs after session so it can create sessions, before the auth routes so
+// /api/auth/status sees an SSO session even when the page came from cache (#120)
+const trustedProxyMiddleware = createTrustedProxyMiddleware(userManager);
+app.use(trustedProxyMiddleware);
+
 // --- Auth API routes ---
 // These routes need session but not requireAuth (handles their own auth)
 authAPI.registerRoutes(app);
-
-// --- Trusted proxy SSO middleware ---
-// Authenticates users via reverse proxy headers (e.g., Authelia, Authentik)
-// Runs after session so it can create sessions, before requireAuth so sessions are ready
-const trustedProxyMiddleware = createTrustedProxyMiddleware(userManager);
-app.use(trustedProxyMiddleware);
 
 // --- Authentication middleware ---
 // Apply to all subsequent routes (protects web UI and internal APIs)
