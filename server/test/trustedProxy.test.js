@@ -11,7 +11,7 @@ function network(t, resolve) {
     eth0: [{ cidr: '172.30.0.2/24' }, { cidr: null }],
     eth1: [{ cidr: 'fd00:1::2/64' }]
   }));
-  return t.mock.method(dns, 'resolve', resolve);
+  return t.mock.method(dns.Resolver.prototype, 'resolve', resolve);
 }
 
 describe('trusted proxy addresses', () => {
@@ -68,6 +68,17 @@ describe('trusted proxy addresses', () => {
     assert.equal(await isTrustedIP(peer, rules), false);
     assert.equal(warn.mock.callCount(), 2);
     assert.equal(await isTrustedIP(peer, [...rules, 'other']), true);
+  });
+
+  it('rejects timed-out names and still checks the remaining rules', async t => {
+    const peer = '172.30.0.5';
+    t.mock.method(logger, 'warnFor', () => {});
+    network(t, async name => {
+      if (name === 'slow') throw Object.assign(new Error('timeout'), { code: 'ETIMEOUT' });
+      return [peer];
+    });
+    assert.equal(await isTrustedIP(peer, ['slow']), false);
+    assert.equal(await isTrustedIP(peer, ['slow', 'proxy']), true);
   });
 
   it('uses the direct socket peer and skips DNS for existing sessions', async t => {

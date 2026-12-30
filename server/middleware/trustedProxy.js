@@ -77,12 +77,14 @@ function matchesCIDR(addr, cidr) {
   return addr.kind() === range.kind() && addr.match(range, bits);
 }
 
+// Bound the wait for an unresponsive DNS server during SSO.
+const resolver = new dns.Resolver({ timeout: 1000, tries: 2 });
 const lastWarning = new Map();
 
 async function matchesService(addr, name) {
   try {
     // Query only the peer's address family. Never retain a previous answer.
-    const addresses = await dns.resolve(name, addr.kind() === 'ipv4' ? 'A' : 'AAAA');
+    const addresses = await resolver.resolve(name, addr.kind() === 'ipv4' ? 'A' : 'AAAA');
     if (addresses.length) {
       return addresses.some(address => ipaddr.process(address).toString() === addr.toString());
     }
