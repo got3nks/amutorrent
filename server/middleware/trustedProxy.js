@@ -11,6 +11,8 @@
  * 5. Create session with full user identity, capabilities, and ownership tracking
  */
 
+const dns = require('node:dns/promises');
+const os = require('node:os');
 const ipaddr = require('ipaddr.js');
 const config = require('../modules/config');
 const response = require('../lib/responseFormatter');
@@ -62,53 +64,72 @@ function parseCIDR(cidr) {
   }
 }
 
+function isServiceName(value) {
+  // Don't send malformed addresses, CIDRs or URLs to DNS.
+  return typeof value === 'string' && value.length <= 253 && /[a-z_]/i.test(value)
+    && value.split('.').every(label => /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/i.test(label));
+}
+
+function matchesCIDR(addr, cidr) {
+  const parsed = parseCIDR(cidr);
+  if (!parsed) return false;
+  const [range, bits] = parsed;
+  return addr.kind() === range.kind() && addr.match(range, bits);
+}
+
+// Bound the wait for an unresponsive DNS server during SSO.
+const resolver = new dns.Resolver({ timeout: 1000, tries: 2 });
+const lastWarning = new Map();
+
+async function matchesService(addr, name) {
+  try {
+    // Query only the peer's address family. Never retain a previous answer.
+    const addresses = await resolver.resolve(name, addr.kind() === 'ipv4' ? 'A' : 'AAAA');
+    if (addresses.length) {
+      return addresses.some(address => ipaddr.process(address).toString() === addr.toString());
+    }
+  } catch {
+    // Treat lookup failures like empty answers, without disabling other entries.
+  }
+
+  const now = Date.now();
+  if (!lastWarning.has(name) || now - lastWarning.get(name) >= 60000) {
+    lastWarning.set(name, now);
+    log.warn(`Could not resolve trusted proxy ${name} for ${addr.kind()}`);
+  }
+  return false;
+}
+
 /**
- * Check if an IP address is in a trusted range using proper CIDR math.
- * Uses ipaddr.js for robust parsing — handles IPv4, IPv6, IPv4-mapped IPv6,
- * and rejects malformed input.
- *
- * IMPORTANT: Only pass req.socket.remoteAddress to this function.
- * Never pass user-controlled headers (X-Forwarded-For, X-Real-IP).
- *
- * @param {string} ip - Remote socket address to check
- * @param {string[]|null} customCIDRs - Optional explicit list of trusted CIDRs. When set, replaces defaults.
- * @returns {boolean}
+ * Only pass req.socket.remoteAddress, never forwarded headers.
+ * @param {string} ip - Remote socket address
+ * @param {string[]|null} entries - Explicit IPs, CIDRs or service names
+ * @returns {Promise<boolean>}
  */
-function isTrustedIP(ip, customCIDRs) {
+async function isTrustedIP(ip, entries) {
   if (!ip || typeof ip !== 'string') return false;
 
   let addr;
   try {
-    addr = ipaddr.process(ip); // Normalizes IPv4-mapped IPv6 → IPv4
+    addr = ipaddr.process(ip); // Normalize IPv4-mapped IPv6 peers.
   } catch {
-    return false; // Unparseable IP — reject
+    return false;
   }
 
-  const cidrs = (Array.isArray(customCIDRs) && customCIDRs.length > 0)
-    ? customCIDRs
-    : DEFAULT_TRUSTED_CIDRS;
+  const rules = Array.isArray(entries) && entries.length ? entries : DEFAULT_TRUSTED_CIDRS;
+  if (rules.some(rule => matchesCIDR(addr, rule))) return true;
 
-  for (const cidr of cidrs) {
-    const parsed = parseCIDR(cidr);
-    if (!parsed) continue; // Skip invalid CIDR entries
+  const names = rules.filter(rule => isServiceName(rule) && !ipaddr.isValid(rule));
+  if (!names.length) return false;
 
-    const [range, bits] = parsed;
+  // Docker may forward a missing service name to the LAN resolver. Only
+  // trust a DNS answer if the exact peer is also on a directly attached subnet.
+  const interfaces = Object.values(os.networkInterfaces()).flat();
+  if (!interfaces.some(iface => iface?.cidr && matchesCIDR(addr, iface.cidr))) return false;
 
-    try {
-      // ipaddr.js handles IPv4/IPv6 kind matching internally
-      if (addr.kind() === range.kind() && addr.match(range, bits)) {
-        return true;
-      }
-      // Also check IPv4-in-IPv6: if range is IPv4 and addr was mapped
-      if (addr.kind() === 'ipv4' && range.kind() === 'ipv4') {
-        if (addr.match(range, bits)) return true;
-      }
-    } catch {
-      // Kind mismatch (e.g., comparing IPv4 addr to IPv6 range) — skip
-      continue;
-    }
+  for (const name of names) {
+    if (await matchesService(addr, name)) return true;
   }
-
   return false;
 }
 
@@ -132,15 +153,16 @@ function createTrustedProxyMiddleware(userManager) {
     // Validate source IP — only accept SSO header from trusted sources.
     // CRITICAL: Use req.socket.remoteAddress (actual TCP peer), never req.ip or forwarded headers.
     const remoteAddr = req.socket?.remoteAddress || '';
-    const customCIDRs = Array.isArray(proxyConfig.trustedProxyIPs) && proxyConfig.trustedProxyIPs.length > 0
-      ? proxyConfig.trustedProxyIPs
-      : null;
+    return isTrustedIP(remoteAddr, proxyConfig.trustedProxyIPs).then(trusted => {
+      if (!trusted) {
+        log.warn(`⚠️ Rejected SSO header from untrusted IP: ${remoteAddr} (header: ${headerName}=${headerValue})`);
+        return next(); // Fall through to normal login
+      }
+      return authenticate(req, res, next, proxyConfig, headerValue);
+    }).catch(next);
+  };
 
-    if (!isTrustedIP(remoteAddr, customCIDRs)) {
-      log.warn(`⚠️ Rejected SSO header from untrusted IP: ${remoteAddr} (header: ${headerName}=${headerValue})`);
-      return next(); // Fall through to normal login — don't reveal SSO exists
-    }
-
+  function authenticate(req, res, next, proxyConfig, headerValue) {
     const username = headerValue.trim();
     if (!username) return next();
 
@@ -180,7 +202,7 @@ function createTrustedProxyMiddleware(userManager) {
       if (err) log.error('Session save error:', err.message);
       next();
     });
-  };
+  }
 }
 
 module.exports = { createTrustedProxyMiddleware, SSO_DEFAULT_CAPABILITIES, isTrustedIP, DEFAULT_TRUSTED_CIDRS };

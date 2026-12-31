@@ -181,7 +181,15 @@ aMuTorrent validates that requests come from trusted IP ranges before accepting 
 | `fc00::/7` | IPv6 unique local |
 | `fe80::/10` | IPv6 link-local |
 
-To restrict further, set `TRUSTED_PROXY_IPS` to a comma-separated list of IPs or CIDR ranges, for example `TRUSTED_PROXY_IPS=172.30.0.10`. In `config.json` the same list is the `server.auth.trustedProxy.trustedProxyIPs` array. The list replaces the defaults, and entries that are not a valid IP or CIDR are ignored. The Settings page has no field for it.
+To restrict access, set `TRUSTED_PROXY_IPS` to a comma-separated list of IPs, CIDRs or Docker service names. For example, `TRUSTED_PROXY_IPS=nginx,172.30.0.10` accepts either the named proxy or that explicit IP. In `config.json` the same list is the `server.auth.trustedProxy.trustedProxyIPs` array. The Settings page has no field for it.
+
+#### Docker service names
+
+If the reverse proxy and aMuTorrent share a Docker network, you can set `TRUSTED_PROXY_IPS=nginx` to follow the proxy when Docker recreates it with a new address. For each SSO check without an authenticated session, aMuTorrent checks explicit IPs and CIDRs first. For names it queries DNS for the peer's address family (A or AAAA) without caching results in the app. A failed or empty lookup grants no trust for that name. A nonempty list always replaces the default ranges.
+
+Docker can forward unknown names to an upstream DNS server. To guard against an unrelated LAN host answering for a missing service, a DNS result must match the TCP peer exactly and be on a subnet of one of aMuTorrent's own interfaces. **With host networking the LAN itself is on-link**, so this check provides no extra protection against LAN answers.
+
+Only use names on networks where you control DNS and aliases. Every container resolving under the configured name or alias on a shared network is trusted to supply the username header. If you cannot control aliases, use a fixed proxy IP instead.
 
 ### Auto-Provisioned User Capabilities
 
@@ -302,4 +310,4 @@ WebSocket real-time updates respect ownership — users only receive updates for
 | `TRUSTED_PROXY_ENABLED` | `false` | Enable trusted proxy SSO |
 | `TRUSTED_PROXY_USERNAME_HEADER` | - | HTTP header containing the username (e.g., `X-Remote-User`) |
 | `TRUSTED_PROXY_AUTO_PROVISION` | `false` | Automatically create users from proxy header |
-| `TRUSTED_PROXY_IPS` | - | Comma-separated CIDR ranges (empty = default private ranges) |
+| `TRUSTED_PROXY_IPS` | - | Comma-separated IPs, CIDRs or [Docker service names](#docker-service-names) (empty = default private ranges) |
